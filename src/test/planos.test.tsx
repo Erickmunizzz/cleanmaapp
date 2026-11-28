@@ -22,7 +22,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 test("lists all three cards, switches Annual pricing and opens Stripe for the card and period clicked", async () => {
-  paymentApi.mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/example" });
+  paymentApi.mockResolvedValueOnce({ paid: false, manage: false }).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/example" });
   render(<Plans />);
   const cards = screen.getAllByRole("article");
   expect(cards.map(card => within(card).getByRole("heading").textContent)).toEqual(["Starter", "Growth", "Scale"]);
@@ -34,22 +34,22 @@ test("lists all three cards, switches Annual pricing and opens Stripe for the ca
   await waitFor(() => expect(choose.disabled).toBe(false));
   fireEvent.click(choose);
   await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/example"));
-  expect(paymentApi).toHaveBeenCalledExactlyOnceWith({ action: "checkout", plan: "growth", interval: "year" });
+  expect(paymentApi).toHaveBeenLastCalledWith({ action: "checkout", plan: "growth", interval: "year" });
 });
 
 test("a new selection opens its own checkout with no previous-checkout option", async () => {
-  paymentApi.mockResolvedValueOnce({ url: "https://checkout.stripe.com/c/pay/new" });
+  paymentApi.mockResolvedValueOnce({ paid: false, manage: false }).mockResolvedValueOnce({ url: "https://checkout.stripe.com/c/pay/new" });
   render(<Plans />);
   const choose = screen.getByRole<HTMLButtonElement>("button", { name: "Choose Starter plan" });
   await waitFor(() => expect(choose.disabled).toBe(false));
   fireEvent.click(choose);
   await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/new"));
   expect(screen.queryByText(/previous checkout/i)).toBeNull();
-  expect(paymentApi).toHaveBeenCalledExactlyOnceWith({ action: "checkout", plan: "starter", interval: "month" });
+  expect(paymentApi).toHaveBeenLastCalledWith({ action: "checkout", plan: "starter", interval: "month" });
 });
 
 test("reports in-progress payment without offering another link", async () => {
-  paymentApi.mockRejectedValueOnce(new Error("CHECKOUT_PROCESSING"));
+  paymentApi.mockResolvedValueOnce({ paid: false, manage: false }).mockRejectedValueOnce(new Error("CHECKOUT_PROCESSING"));
   render(<Plans />);
   const choose = screen.getByRole<HTMLButtonElement>("button", { name: "Choose Scale plan" });
   await waitFor(() => expect(choose.disabled).toBe(false));
@@ -65,4 +65,24 @@ test("preserves the login redirect and selected-plan query for signed-out visito
   render(<Plans />);
   await waitFor(() => expect(replace).toHaveBeenCalledWith("/admin/login?next=" + encodeURIComponent("/planos?plan=growth&interval=year")));
   expect(paymentApi).not.toHaveBeenCalled();
+});
+
+
+test("a legacy active entitlement does not end payment confirmation or show the Stripe Portal", async () => {
+  vi.stubGlobal("location", { search: "?checkout=returned", assign, replace });
+  rpc.mockResolvedValue({ data: { role: "owner", status: "active", active: true } });
+  paymentApi.mockResolvedValue({ paid: false, manage: false });
+  render(<Plans />);
+  expect((await screen.findByRole("status")).textContent).toMatch(/Waiting for payment confirmation/);
+  await waitFor(() => expect(paymentApi).toHaveBeenCalledWith({ action: "saas-billing-status" }));
+  expect(screen.getByRole("button", { name: "Choose Scale plan" })).toBeTruthy();
+  expect(screen.queryByText(/paid CleanMa subscription is active/)).toBeNull();
+});
+
+test("only a verified Stripe paid period confirms payment and allows the management label", async () => {
+  vi.stubGlobal("location", { search: "?checkout=returned", assign, replace });
+  paymentApi.mockResolvedValue({ paid: true, manage: true });
+  render(<Plans />);
+  expect(await screen.findByText(/paid CleanMa subscription is active/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Manage Stripe billing from Scale plan" })).toBeTruthy();
 });

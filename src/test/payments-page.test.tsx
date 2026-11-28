@@ -22,7 +22,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 test("one-off link stays blocked until Stripe connects, then renders QR and recurring cards above the FAQ", async () => {
   let connected = false;
   paymentApi.mockImplementation(async ({ action }) => {
-    if (action === "status") return [{ provider: "stripe", connected, charges_enabled: connected, details_submitted: connected }];
+    if (action === "status") return [{ provider: "stripe", connected, charges_enabled: connected, details_submitted: connected, card_payments_active: connected }];
     if (action === "client-subscription-options") return { enabled: true };
     if (action === "quick-link") return { url: "https://checkout.stripe.com/test-only" };
     throw new Error("Unexpected action: " + action);
@@ -53,6 +53,6 @@ test("one-off link stays blocked until Stripe connects, then renders QR and recu
   expect(collectCard.nextElementSibling).toBe(linkCard);
   expect(linkCard.nextElementSibling).toBe(recurringCard);
   expect(recurringCard.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(paymentApi).toHaveBeenCalledWith(expect.objectContaining({ action: "quick-link", amount: 10000 }));
+  expect(paymentApi).toHaveBeenCalledWith(expect.objectContaining({ action: "quick-link", client_id: "client", amount: 10000 }));
   expect(linkCard.querySelector('a[href="https://checkout.stripe.com/test-only"]')).toBeTruthy();
 });

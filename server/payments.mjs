@@ -21,12 +21,24 @@ export function hasIntegrationAccess(subscription, now=Date.now()) {
  return status==='trialing' && plan==='growth' && Number.isFinite(Date.parse(subscription.trial_ends_at)) && Date.parse(subscription.trial_ends_at)>now;
 }
 export async function paid(company){const subscription=await db('subscription',{company});if(!hasIntegrationAccess(subscription))throw new Error('GROWTH_OR_SCALE_REQUIRED');}
+const managedSaasBinding = binding => ['active','past_due'].includes(binding?.status);
+export async function saasBillingStatus(ctx, now=Date.now()) {
+ const [binding, subscription]=await Promise.all([
+  db('binding',{company:ctx.company}),db('subscription',{company:ctx.company}),
+ ]);
+ const end=Date.parse(subscription?.current_period_end);
+ return {
+  manage:managedSaasBinding(binding),
+  paid:Boolean(binding?.subscription_id&&binding.status==='active'&&subscription?.status==='active'&&
+   Number.isFinite(end)&&end>now),
+ };
+}
 export async function checkout(ctx,input) {
  if(!input||!Object.hasOwn(catalog,input.plan)||!['month','year'].includes(input.interval)||['amount','price','price_id','currency','company_id','user_id'].some(k=>k in input))throw new Error('INVALID_REQUEST');
  const price=catalog[input.plan][input.interval];
  await platform();
  const existing=await db('binding',{company:ctx.company});
- if(existing&&['active','past_due'].includes(existing.status)){
+ if(managedSaasBinding(existing)){
   const session=await stripe('billing_portal/sessions',{
    customer:existing.customer_id,return_url:origin+'/planos',configuration:env('STRIPE_BILLING_PORTAL_CONFIG'),
   });
@@ -39,7 +51,9 @@ export async function checkout(ctx,input) {
  if(existing?.status==='incomplete')throw new Error('CHECKOUT_PROCESSING');
  const previous=await db('latest_checkout_claim',{company:ctx.company,user:ctx.user.id});
  if(previous&&!(existing?.claim_id===previous.id&&['cancelled','inactive'].includes(existing.status))){
-  await closePreviousCheckout(ctx,previous);
+  const resumable=previous.user_id===ctx.user.id&&previous.plan===input.plan&&previous.interval===input.interval;
+  const session=await resolvePreviousCheckout(ctx,previous,resumable);
+  if(session)return {url:session.url};
  }
  const claim=await db('claim',{company:ctx.company,user:ctx.user.id,plan:input.plan,interval:input.interval,price:price[0],replace_claim_id:previous?.id??null});
  const session=await createSaasCheckout(ctx,claim.id,input.plan,price[0]);
@@ -58,7 +72,7 @@ function createSaasCheckout(ctx,claimId,plan,price) {
  return stripe('checkout/sessions',data,undefined,'cleanma-sub-'+claimId);
 }
 
-async function closePreviousCheckout(ctx,claim) {
+async function resolvePreviousCheckout(ctx,claim,resumable) {
  const timestamp=Date.parse(claim.created_at);
  if(!Number.isFinite(timestamp))throw new Error('PROVIDER_REQUEST_FAILED');
  const filters=new URLSearchParams({limit:'100','created[gte]':String(Math.floor(timestamp/1000)-5),'created[lte]':String(Math.ceil(timestamp/1000)+25*3600)});
@@ -95,6 +109,16 @@ async function closePreviousCheckout(ctx,claim) {
  for(const session of sessions){
   if(!['open','expired'].includes(session?.status)||session.payment_status==='paid')throw new Error('CHECKOUT_PROCESSING');
  }
+ // A reload or double click for the same selection should keep the same link.
+ // A different plan still expires any unpaid links before reserving a new claim.
+ const open=sessions.filter(session=>session.status==='open');
+ if(resumable&&open.length===1&&open[0].payment_status==='unpaid'&&
+    Number.isSafeInteger(open[0].expires_at)&&open[0].expires_at>Math.floor(Date.now()/1000)){
+  let url;
+  try{url=new URL(open[0].url);}catch{}
+  if(url?.origin==='https://checkout.stripe.com'&&!url.username&&!url.password&&
+    (url.pathname==='/c/pay/'+open[0].id||url.pathname==='/g/pay/'+open[0].id))return open[0];
+ }
  for(const session of sessions){
   if(session.status==='expired')continue;
   const path='checkout/sessions/'+session.id;
@@ -104,39 +128,71 @@ async function closePreviousCheckout(ctx,claim) {
   if(expired?.status!=='expired')throw new Error('CHECKOUT_RETRY');
  }
 }
-export async function quickLink(ctx,input){await paid(ctx.company);if(input.gateway!=='stripe')throw new Error('GATEWAY_NOT_CONFIGURED');if(!Number.isInteger(input.amount)||input.amount<100||input.amount>100000000||typeof input.description!=='string'||!input.description.trim()||input.description.length>200||!/^[0-9a-f-]{36}$/i.test(input.request_id||''))throw new Error('INVALID_REQUEST');await platform();const connection=await expressStore('get',ctx);if(!connection?.stripe_account_id)throw new Error('CONNECT_STRIPE_FIRST');const account=await stripe('accounts/'+connection.stripe_account_id);assertConnectedAccount(account,ctx);if(!account.charges_enabled||!account.details_submitted)throw new Error('STRIPE_ACCOUNT_NOT_READY');const fee=Math.round(input.amount/100);const session=await stripe('checkout/sessions',{mode:'payment',billing_address_collection:'required',currency:'gbp','payment_method_types[0]':'card','line_items[0][price_data][currency]':'gbp','line_items[0][price_data][unit_amount]':String(input.amount),'line_items[0][price_data][product_data][name]':input.description.trim(),'line_items[0][quantity]':'1','payment_intent_data[application_fee_amount]':String(fee),'metadata[company_id]':ctx.company,'metadata[user_id]':ctx.user.id,success_url:origin+'/client-payment-result?status=returned',cancel_url:origin+'/client-payment-result?status=cancelled'},connection.stripe_account_id,'cleanma-charge-'+ctx.company+'-'+input.request_id);return {url:session.url,application_fee_amount:fee};}
+const checkoutUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+async function requireActiveClient(ctx, clientId) {
+ const key = env('SUPABASE_SERVICE_ROLE_KEY');
+ const query = new URLSearchParams({select:'id',company_id:'eq.'+ctx.company,id:'eq.'+clientId,is_archived:'eq.false'});
+ const clients = await request(env('SUPABASE_URL')+'/rest/v1/clients?'+query,{
+  headers:{apikey:key,Authorization:'Bearer '+key},
+ });
+ if (!Array.isArray(clients) || clients.length !== 1 || clients[0]?.id?.toLowerCase() !== clientId.toLowerCase()) throw new Error('CLIENT_NOT_AVAILABLE');
+}
+function hasCardPayments(account) {
+ return account.charges_enabled === true && account.details_submitted === true &&
+  account.capabilities?.card_payments === 'active';
+}
+async function verifiedConnectedAccount(ctx, accountId, platformAccountId) {
+ const account = await stripe('accounts/'+accountId);
+ if (account.id !== accountId || account.id === platformAccountId) throw new Error('STRIPE_ACCOUNT_MISMATCH');
+ assertConnectedAccount(account,ctx);
+ return account;
+}
+async function readyConnectedAccount(ctx) {
+ const platformAccount = await platform();
+ const connection = await expressStore('get', ctx);
+ if (!connection?.stripe_account_id) throw new Error('CONNECT_STRIPE_FIRST');
+ const account = await verifiedConnectedAccount(ctx, connection.stripe_account_id, platformAccount.id);
+ if (!hasCardPayments(account)) throw new Error('STRIPE_ACCOUNT_NOT_READY');
+ return account;
+}
+
+export async function quickLink(ctx,input){
+ await paid(ctx.company);
+ if (input?.gateway !== 'stripe') throw new Error('GATEWAY_NOT_CONFIGURED');
+ if (!Number.isInteger(input.amount) || input.amount < 100 || input.amount > 100000000 ||
+     typeof input.description !== 'string' || !input.description.trim() || input.description.length > 200 ||
+     typeof input.request_id !== 'string' || !checkoutUuid.test(input.request_id) ||
+     typeof input.client_id !== 'string' || !checkoutUuid.test(input.client_id)) throw new Error('INVALID_REQUEST');
+ await requireActiveClient(ctx,input.client_id);
+ const account = await readyConnectedAccount(ctx);
+ const fee = Math.round(input.amount/100);
+ const session = await stripe('checkout/sessions',{
+  mode:'payment',billing_address_collection:'required',currency:'gbp','payment_method_types[0]':'card',
+  'line_items[0][price_data][currency]':'gbp','line_items[0][price_data][unit_amount]':String(input.amount),
+  'line_items[0][price_data][product_data][name]':input.description.trim(),'line_items[0][quantity]':'1',
+  'payment_intent_data[application_fee_amount]':String(fee),'metadata[company_id]':ctx.company,
+  'metadata[user_id]':ctx.user.id,'metadata[client_id]':input.client_id,
+  success_url:origin+'/client-payment-result?status=returned',cancel_url:origin+'/client-payment-result?status=cancelled',
+ },account.id,'cleanma-charge-'+ctx.company+'-'+input.request_id);
+ if (!session?.url) throw new Error('PROVIDER_REQUEST_FAILED');
+ return {url:session.url,application_fee_amount:fee};
+}
 export const clientSubscriptionsEnabled = () => process.env.CLEANMA_CLIENT_SUBSCRIPTIONS_ENABLED === 'true';
 
 export async function clientSubscriptionLink(ctx, input) {
  if (!clientSubscriptionsEnabled()) throw new Error('CLIENT_SUBSCRIPTIONS_DISABLED');
- const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  if (!input || typeof input !== 'object' ||
      !['month', 'year'].includes(input.interval) ||
      !Number.isInteger(input.amount) || input.amount < 100 || input.amount > 100000000 ||
      typeof input.description !== 'string' || !input.description.trim() || input.description.length > 200 ||
-     typeof input.client_id !== 'string' || !uuid.test(input.client_id) ||
-     typeof input.request_id !== 'string' || !uuid.test(input.request_id) ||
+     typeof input.client_id !== 'string' || !checkoutUuid.test(input.client_id) ||
+     typeof input.request_id !== 'string' || !checkoutUuid.test(input.request_id) ||
      Object.keys(input).some(k => !['action','interval','amount','description','client_id','request_id'].includes(k))) {
   throw new Error('INVALID_REQUEST');
  }
  await paid(ctx.company);
- const key = env('SUPABASE_SERVICE_ROLE_KEY');
- const query = new URLSearchParams({
-  select: 'id', company_id: 'eq.' + ctx.company, id: 'eq.' + input.client_id, is_archived: 'eq.false',
- });
- const clients = await request(env('SUPABASE_URL') + '/rest/v1/clients?' + query, {
-  headers: {apikey:key, Authorization:'Bearer '+key},
- });
- if (clients.length !== 1) throw new Error('CLIENT_NOT_AVAILABLE');
- const platformAccount = await platform();
- const connection = await expressStore('get', ctx);
- if (!connection?.stripe_account_id) throw new Error('CONNECT_STRIPE_FIRST');
- const account = await stripe('accounts/' + connection.stripe_account_id);
- assertConnectedAccount(account, ctx);
- if (account.id !== connection.stripe_account_id || account.id === platformAccount.id ||
-     !account.charges_enabled || !account.details_submitted || account.capabilities?.card_payments !== 'active') {
-  throw new Error('STRIPE_ACCOUNT_NOT_READY');
- }
+ await requireActiveClient(ctx,input.client_id);
+ const account = await readyConnectedAccount(ctx);
  const data = {
   mode:'subscription',
   billing_address_collection:'required',
@@ -176,7 +232,10 @@ export async function oauthCallback(req,res){
  if(!['/api/payment-oauth','/api/xero/callback'].includes(callbackPath))throw new Error('INVALID_OAUTH_STATE');
  const saved=await db('consume_state',{hash:digest(state)});
  res.setHeader('Set-Cookie',`cleanma_oauth=; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Path=${callbackPath}`);
- if(!saved||saved.provider!=='xero'||!q.get('code'))throw new Error('OAUTH_CANCELLED');
+ if(saved?.provider!=='xero')throw new Error('INVALID_OAUTH_STATE');
+ if(q.get('error')==='access_denied')throw new Error('OAUTH_CANCELLED');
+ if(q.get('error')==='invalid_scope')throw new Error('XERO_SCOPE_INVALID');
+ if(q.get('error')||!q.get('code'))throw new Error('PROVIDER_REQUEST_FAILED');
  const tokens=await request('https://identity.xero.com/connect/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Authorization:'Basic '+Buffer.from(env('XERO_CLIENT_ID')+':'+env('XERO_CLIENT_SECRET')).toString('base64')},body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),redirect_uri:origin+callbackPath})});
  if(!tokens?.access_token||!tokens.refresh_token)throw new Error('XERO_TOKENS_REQUIRED');
  const tenants=await request('https://api.xero.com/connections',{headers:{Authorization:'Bearer '+tokens.access_token}});
@@ -272,8 +331,9 @@ export async function connectionStatus(ctx){
  const saved=await expressStore('get',ctx);
  if(!saved?.stripe_account_id)return [...rows,{provider:'stripe',account_id:null,connected:false,charges_enabled:false,details_submitted:false,payouts_enabled:false}];
  try{
-  await platform();const account=await stripe('accounts/'+saved.stripe_account_id);assertConnectedAccount(account,ctx);
-  return [...rows,{provider:'stripe',account_id:account.id,connected:true,charges_enabled:account.charges_enabled===true,details_submitted:account.details_submitted===true,payouts_enabled:account.payouts_enabled===true,currently_due:account.requirements?.currently_due||[]}];
+  const platformAccount=await platform();
+  const account=await verifiedConnectedAccount(ctx,saved.stripe_account_id,platformAccount.id);
+  return [...rows,{provider:'stripe',account_id:account.id,connected:true,charges_enabled:account.charges_enabled===true,details_submitted:account.details_submitted===true,card_payments_active:account.capabilities?.card_payments==='active',payouts_enabled:account.payouts_enabled===true,currently_due:account.requirements?.currently_due||[]}];
  }catch{return [...rows,{provider:'stripe',account_id:saved.stripe_account_id,connected:true,status_unavailable:true}];}
 }
 export function verifySignature(raw,header,secret,now=Date.now()){const parts=String(header||'').split(',');const timestamp=parts.find(x=>x.startsWith('t='))?.slice(2);if(!/^\d+$/.test(timestamp||'')||Math.abs(now/1000-Number(timestamp))>300)return false;const expected=createHmac('sha256',secret).update(timestamp+'.').update(raw).digest();return parts.filter(x=>x.startsWith('v1=')).some(x=>{const got=Buffer.from(x.slice(3),'hex');return got.length===expected.length&&timingSafeEqual(got,expected);});}

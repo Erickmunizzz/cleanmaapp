@@ -1,0 +1,16 @@
+# Operational invoices, client payments, and accounting
+
+- **Invoicing** records GBP invoices in the owner’s own workspace. Create Invoice saves the selected customer, number, amount, due date and workflow status. Setting a status does not email an invoice, collect a payment, or send it to Xero.
+- **Recurring invoice settings** create new **drafts** only for eligible workspaces with Auto-generate enabled and an enrolled, active customer. The hourly Supabase job evaluates the London issue date and does not create a second auto-draft for the same workspace, customer and issue date. Creating a draft does not charge the client.
+- **Collect from Client** and **Client subscriptions** create Stripe Checkout links on the cleaning company’s eligible connected merchant account. They are separate from the operational invoice record and the CleanMa SaaS plan. A return from Checkout does not settle an invoice. Confirm payment in the merchant’s Stripe dashboard before marking an invoice paid. See [Client payments through Stripe Connect](./CLIENT-CHECKOUT.md).
+- **Xero** is a read-only authorisation workflow. It does not export, deliver, or synchronise invoices. With one returned organisation the connection records that tenant; multiple returned organisations store the authorisation without automatically choosing a tenant. Do not treat that state as a configured sync.
+
+## Live configuration
+
+In the app Vercel project, Stripe Connect uses `STRIPE_CLIENT_ID` and `STRIPE_SECRET_KEY` from the same platform and mode. `STRIPE_PLATFORM_ACCOUNT_ID` can explicitly identify the platform; if unset, the configured platform fallback is used. Register `https://cleanmaapp.com/api/stripe/connect/callback` under the platform’s OAuth redirects. The cleaning organisation needs its own Stripe account with the card-payments capability active. `CLEANMA_CLIENT_SUBSCRIPTIONS_ENABLED=true` enables the separate recurring client-link flow; do not change the SaaS price, key or webhook to troubleshoot this flow.
+
+Xero uses `XERO_CLIENT_ID`, `XERO_CLIENT_SECRET`, and the existing `PAYMENT_TOKEN_ENCRYPTION_KEY` (32 bytes, Base64; do not rotate without a data migration). Configure the exact `https://cleanmaapp.com/api/xero/callback` redirect on the same Xero web app and allow `openid offline_access accounting.invoices.read accounting.contacts.read`. Do not substitute write scopes or deprecated broad scopes to hide an `invalid_scope` error. Start the connection from the owner’s integration settings and finish in the same browser before the 10-minute state expiry. See [Xero scopes](https://developer.xero.com/documentation/guides/oauth2/scopes/) and [OAuth troubleshooting](https://developer.xero.com/documentation/guides/oauth2/troubleshooting/).
+
+## Safe verification
+
+Use an isolated sandbox/test workspace. Save a manual invoice against an active customer, test one eligible recurring rule, verify one draft and no automatic email or charge. Authorise the test Stripe merchant, check card capability, and verify that the one-off Checkout metadata identifies the selected client and applies a 1% platform fee without changing the invoice record. For Xero, authorise a sandbox organisation and test denied consent/expired state returning to the app. A mocked pass, a successful redirect, and a live-looking link are not proof of settlement or external delivery.

@@ -14,7 +14,8 @@ const prices = {
 };
 type Plan = keyof typeof prices;
 type Interval = keyof (typeof prices)[Plan];
-type Access = { role?: string; status?: string; active?: boolean };
+type Access = { role?: string };
+type BillingStatus = { paid: boolean; manage: boolean };
 
 const plans = {
   starter: {
@@ -69,6 +70,7 @@ export function Plans() {
   const [error, setError] = useState("");
   const [returned, setReturned] = useState(false);
   const [access, setAccess] = useState<Access | null>(null);
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -81,9 +83,24 @@ export function Plans() {
     const pollUntil = Date.now() + 120000;
     setReturned(afterCheckout);
     setAccess(null);
+    setBilling(null);
     setError("");
     if (isPlan(urlPlan)) setPreferredPlan(urlPlan);
     if (isInterval(urlInterval)) setInterval(urlInterval);
+
+    async function checkBilling(poll: boolean) {
+      try {
+        const state = await paymentApi<BillingStatus>({ action: "saas-billing-status" });
+        if (!alive) return;
+        setBilling(state);
+        if (poll && !state.paid) {
+          if (Date.now() < pollUntil) timer = window.setTimeout(() => void checkBilling(true), 5000);
+          else setError("Payment has not been confirmed yet. Check again before starting another payment.");
+        }
+      } catch {
+        if (alive && poll) setError("Could not check Stripe payment status. Please try again.");
+      }
+    }
 
     async function checkAccess(poll: boolean) {
       try {
@@ -100,10 +117,7 @@ export function Plans() {
           return;
         }
         setAccess(value);
-        if (poll && !(value.status === "active" && value.active)) {
-          if (Date.now() < pollUntil) timer = window.setTimeout(() => void checkAccess(true), 5000);
-          else setError("Payment has not been confirmed yet. Check again before starting another payment.");
-        }
+        await checkBilling(poll);
       } catch {
         if (alive) setError("Could not verify workspace access. Please try again.");
       }
@@ -166,7 +180,8 @@ export function Plans() {
     }
   }
 
-  const paid = access?.status === "active" && access.active;
+  const paid = billing?.paid === true;
+  const managed = billing?.manage === true;
   const buttonBase = "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55";
 
   return (
@@ -191,7 +206,7 @@ export function Plans() {
         </div>
 
         {returned && <p role="status" className="mb-5 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">{paid
-          ? "Your workspace has active access. You can return to your dashboard."
+          ? "Your paid CleanMa subscription is active. You can return to your dashboard."
           : "Waiting for payment confirmation from Stripe. A Checkout return does not confirm payment."}</p>}
         <div className="grid gap-x-5 gap-y-8 md:grid-cols-3">
           {planOrder.map(key => {
@@ -218,9 +233,9 @@ export function Plans() {
                   </li>)}
                 </ul>
                 <button type="button" disabled={!!busy || !access} onClick={() => void openStripe(key)}
-                  aria-label={busy === key ? `Opening Stripe for ${name}` : `Choose ${name} plan`}
+                  aria-label={busy === key ? `Opening Stripe for ${name}` : managed ? `Manage Stripe billing from ${name} plan` : `Choose ${name} plan`}
                   className={`${buttonBase} mt-auto ${featured ? "border-blue-700 bg-blue-700 text-white hover:bg-blue-800" : "border-slate-300 bg-white text-slate-900 hover:bg-slate-100"}`}>
-                  {busy === key ? "Opening Stripe…" : "Choose plan"}
+                  {busy === key ? "Opening Stripe…" : managed ? "Manage billing" : "Choose plan"}
                   {featured && <ArrowRight aria-hidden="true" className="size-4" />}
                 </button>
               </article>

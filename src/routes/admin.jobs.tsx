@@ -1,6 +1,7 @@
 import { LIMIT_MESSAGE } from "@/lib/subscriptions";
 import { useSubscription } from "@/components/admin/SubscriptionProvider";
 import { useEffect, useState } from "react";
+import { jobSiteCoordinates, newJobChecklist } from "@/lib/job-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckSquare, Clock3, LogIn, LogOut, Plus, Square } from "lucide-react";
@@ -38,10 +39,6 @@ type Job = {
   checklist: ChecklistItem[];
   clients: { name: string } | null; staff: { name: string } | null;
 };
-
-const DEFAULT_CHECKLIST: ChecklistItem[] = [
-  "Empty bins", "Vacuum floors", "Clean toilets", "Wipe surfaces", "Restock supplies",
-].map((label) => ({ label, done: false }));
 
 const card = "rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]";
 const input = "h-10 w-full rounded-xl border border-border bg-card px-3 text-[13.5px] outline-none focus:border-primary";
@@ -221,7 +218,7 @@ function AddJobDialog({ open, onOpenChange, companyId }: { open: boolean; onOpen
 
   const create = useMutation({
     mutationFn: async () => {
-      if (Boolean(form.site_latitude) !== Boolean(form.site_longitude)) throw new Error("Enter both site coordinates.");
+      const coordinates = jobSiteCoordinates(form.site_latitude, form.site_longitude);
       const scheduled = new Date(form.scheduled_date);
       if (!Number.isFinite(scheduled.getTime())) throw new Error("Enter a valid scheduled date.");
       const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(scheduled);
@@ -232,9 +229,9 @@ function AddJobDialog({ open, onOpenChange, companyId }: { open: boolean; onOpen
         client_id: form.client_id || null,
         staff_id: form.staff_id || null,
         scheduled_date: scheduled.toISOString(),
-        ...{site_latitude: form.site_latitude ? Number(form.site_latitude) : null, site_longitude: form.site_longitude ? Number(form.site_longitude) : null},
+        ...coordinates,
         notes: form.notes || null,
-        checklist: DEFAULT_CHECKLIST,
+        checklist: newJobChecklist(),
       });
       if (error) throw error;
     },

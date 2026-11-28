@@ -8,6 +8,7 @@ type Connection = {
   connected: boolean;
   charges_enabled?: boolean;
   details_submitted?: boolean;
+  card_payments_active?: boolean;
   payouts_enabled?: boolean;
   status_unavailable?: boolean;
 };
@@ -46,6 +47,11 @@ export function PaymentConnections({ onStripeReadiness }: { onStripeReadiness?: 
     if (outcome === 'stripe_expired') setReturnNotice('The connection expired or was opened in another browser. Start again here and finish in the same browser.');
     if (outcome === 'stripe_account_invalid') setReturnNotice('Select the independent Stripe account of your cleaning business, not the CleanMa platform account.');
     if (outcome === 'stripe_config_required') setReturnNotice('CleanMa could not verify its Stripe platform settings. Contact CleanMa support before trying again.');
+    if (outcome === 'xero_cancelled') setReturnNotice('Xero authorisation was cancelled.');
+    if (outcome === 'xero_expired') setReturnNotice('The Xero connection expired or was opened in another browser. Start again here and finish in the same browser.');
+    if (outcome === 'xero_config_required') setReturnNotice('CleanMa could not verify its Xero app settings. Contact CleanMa support before trying again.');
+    if (outcome === 'xero_tenant_required') setReturnNotice('Xero did not return an organisation. Try again and choose the organisation you want to connect.');
+    if (outcome === 'xero_failed') setReturnNotice('Xero could not be connected. Start again here to get a fresh authorisation.');
     void paymentApi<Connection[]>({action: 'status'}).then(result => {
       if (active) setRows(result);
     }).catch(reason => {
@@ -58,7 +64,7 @@ export function PaymentConnections({ onStripeReadiness }: { onStripeReadiness?: 
     const stripe = rows.find(row => row.provider === 'stripe');
     onStripeReadiness?.(loading || !stripe || stripe.status_unavailable ? 'unknown'
       : !stripe.connected ? 'not-connected'
-      : stripe.charges_enabled && stripe.details_submitted ? 'ready' : 'needs-onboarding');
+      : stripe.charges_enabled && stripe.details_submitted && stripe.card_payments_active ? 'ready' : 'needs-onboarding');
   }, [loading, onStripeReadiness, rows]);
 
   async function refreshStatus() {
@@ -97,7 +103,7 @@ export function PaymentConnections({ onStripeReadiness }: { onStripeReadiness?: 
           {stripe && row?.account_id && <p className="text-xs text-muted-foreground">{row.account_id}</p>}
           {stripe && row?.status_unavailable && <p className="text-xs text-muted-foreground">Could not check payment readiness with Stripe.</p>}
           {stripe && row?.connected && !row.status_unavailable && <p className="text-xs text-muted-foreground">
-            Payments: {row.charges_enabled ? 'enabled' : 'not enabled'} · Details: {row.details_submitted ? 'submitted' : 'required'} · Payouts: {row.payouts_enabled ? 'enabled' : 'not enabled'}
+            Card payments: {row.charges_enabled && row.card_payments_active ? 'enabled' : 'not enabled'} · Details: {row.details_submitted ? 'submitted' : 'required'} · Payouts: {row.payouts_enabled ? 'enabled' : 'not enabled'}
           </p>}
         </div>
         <div className="flex flex-wrap gap-2">

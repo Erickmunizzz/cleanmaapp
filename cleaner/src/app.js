@@ -7276,8 +7276,11 @@ function xo() {
     jn = m => m.tasks.length,
     Jc = () => s(true),
     jc = () => live.attendance(O.id, "in_progress"),
-    bc = async () => {
-      if (await live.attendance(O.id, "completed")) {
+    bc = async (method = "gps") => {
+      const saved = method === "nfc"
+        ? await live.nfc(O.id, "completed")
+        : await live.attendance(O.id, "completed");
+      if (saved) {
         i(null);
         a("today");
       }
@@ -7289,7 +7292,7 @@ function xo() {
       let J = Jr.find(Ye => Ye.id === L);
       return m + (J?.pay || 0);
     }, 0),
-    Vt = Jr.filter(j => dayKey(j.scheduled_date) === live.today).map((j,index,rows) => ({...j,status:j.status === "UPCOMING" && index === rows.findIndex(x=>x.status === "UPCOMING") ? "NEXT" : j.status})),
+    Vt = Jr.filter(j => j.status === "IN_PROGRESS" || dayKey(j.scheduled_date) === live.today).map((j,index,rows) => ({...j,status:j.status === "UPCOMING" && index === rows.findIndex(x=>x.status === "UPCOMING") ? "NEXT" : j.status})),
     Mv = Vt.find(m => m.status === "NEXT" || m.status === "IN_PROGRESS") || Vt[0];
   return null, p("div", {
     className: "min-h-screen bg-[#EEF2FF] text-slate-900 antialiased selection:bg-blue-600 selection:text-white overflow-x-clip",
@@ -7459,6 +7462,7 @@ function xo() {
                 className: "sticky top-0 z-10 bg-white border-b border-slate-100 px-4 h-[56px] flex items-center gap-3",
                 children: [f("button", {
                   onClick: () => i(null),
+                  "aria-label": "Back to visits",
                   className: "w-9 h-9 rounded-full bg-slate-50 border border-slate-200 grid place-items-center",
                   children: f(Ur, {
                     className: "w-5 h-5"
@@ -7470,11 +7474,11 @@ function xo() {
                     children: O.site
                   }), p("div", {
                     className: "text-[11px] text-slate-500",
-                    children: [O.time, " • ", O.duration, " • £", O.pay]
+                    children: [O.time, " • ", O.duration, O.pay == null ? null : " • £" + O.pay]
                   })]
                 }), f("span", {
-                  className: `px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider ${c.has(O.id) ? "bg-emerald-50 border border-emerald-200 text-emerald-700" : "bg-blue-50 border border-blue-200 text-blue-700"}`,
-                  children: c.has(O.id) ? "IN PROGRESS" : O.status
+                  className: `px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider ${O.status === "IN_PROGRESS" ? "bg-emerald-50 border border-emerald-200 text-emerald-700" : "bg-blue-50 border border-blue-200 text-blue-700"}`,
+                  children: O.status.replaceAll("_", " ")
                 })]
               }), p("div", {
                 className: "p-4 space-y-4",
@@ -7567,13 +7571,14 @@ function xo() {
                       children: O.materials
                     })]
                   })]
-                }), !c.has(O.id) ? p("button", {
+                }), O.status === "UPCOMING" ? p("button", {
                   onClick: Jc,
+                  disabled: live.busy,
                   className: "w-full h-[64px] rounded-[20px] bg-[#2563EB] text-white font-extrabold text-[16px] flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(37,99,235,0.35)] active:scale-[0.98] transition",
                   children: [f(Zn, {
                     className: "w-5 h-5"
                   }), " CHECK-IN — I'm here"]
-                }) : p(Pu, {
+                }) : O.status === "IN_PROGRESS" ? p(Pu, {
                   children: [p("div", {
                     className: "bg-white rounded-[20px] border border-slate-200 p-4",
                     children: [p("div", {
@@ -7590,7 +7595,7 @@ function xo() {
                       children: f("div", {
                         className: "h-full bg-emerald-500 transition-all",
                         style: {
-                          width: `${Jn(O.id) / jn(O) * 100}%`
+                          width: `${jn(O) ? Jn(O.id) / jn(O) * 100 : 0}%`
                         }
                       })
                     }), f("div", {
@@ -7599,6 +7604,8 @@ function xo() {
                         let L = !!k[O.id]?.[m.id];
                         return p("button", {
                           onClick: () => xc(O.id, m.id),
+                          "aria-pressed": L,
+                          disabled: live.busy,
                           className: `w-full text-left flex items-start gap-3 p-3 rounded-2xl border-2 transition ${L ? "bg-emerald-50 border-emerald-200" : "bg-white border-slate-200 hover:border-slate-300"}`,
                           children: [f("div", {
                             className: `mt-0.5 w-7 h-7 rounded-full border-2 grid place-items-center shrink-0 transition ${L ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-slate-300"}`,
@@ -7640,16 +7647,19 @@ function xo() {
                       className: "w-4 h-4"
                     }), " Report low stock: toilet paper"]
                   }), p("button", {
-                    onClick: bc,
-                    disabled: Jn(O.id) < jn(O),
+                    onClick: () => bc(),
+                    disabled: live.busy || Jn(O.id) < jn(O),
                     className: `w-full h-[60px] rounded-[20px] font-extrabold text-[16px] flex items-center justify-center gap-2 transition ${Jn(O.id) >= jn(O) ? "bg-emerald-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.35)] active:scale-[0.98]" : "bg-slate-200 text-slate-400 cursor-not-allowed"}`,
                     children: [f($e, {
                       className: "w-5 h-5"
                     }), " CHECK-OUT & Finish"]
-                  }), f("button", {onClick:()=>live.nfc(O.id,"completed"),disabled:live.busy||Jn(O.id)<jn(O),className:"w-full h-12 rounded-2xl border border-slate-200 text-sm",children:"NFC check-out (optional)"}), Jn(O.id) < jn(O) && p("div", {
+                  }), f("button", {onClick:()=>bc("nfc"),disabled:live.busy||Jn(O.id)<jn(O),className:"w-full h-12 rounded-2xl border border-slate-200 text-sm",children:"NFC check-out (optional)"}), Jn(O.id) < jn(O) && p("div", {
                     className: "text-center text-[11px] text-slate-500",
                     children: ["Complete all ", jn(O), " tasks to check-out"]
                   })]
+                }) : f("p", {
+                  className: "text-sm text-slate-600",
+                  children: "Attendance and checklist changes are not available for this visit."
                 })]
               })]
             }), o === "earnings" && !u && f(panels.Hours, {

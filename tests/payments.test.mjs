@@ -3,7 +3,7 @@ const context={company:'00000000-0000-4000-8000-000000000001',user:{id:'00000000
 process.env.PAYMENT_TOKEN_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64');process.env.SUPABASE_URL='https://database.example.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='test-only';process.env.STRIPE_SECRET_KEY='test-only';
 test('webhook accepts signed raw bytes; rejects alteration, replay and bad signatures',()=>{const raw=Buffer.from('{"id":"evt_test"}'),t=String(Math.floor(Date.now()/1000)),sig=createHmac('sha256','test').update(t+'.').update(raw).digest('hex');assert.equal(verifySignature(raw,`t=${t},v1=${sig}`,'test'),true);assert.equal(verifySignature(Buffer.from('{}'),`t=${t},v1=${sig}`,'test'),false);assert.equal(verifySignature(raw,`t=${t},v1=${sig}`,'test',Date.now()+301000),false);assert.equal(verifySignature(raw,'t=1,v1=ff','test'),false)});
 test('OAuth token envelope is authenticated encryption',()=>{const token={access_token:'test-token',refresh_token:'test-refresh'};const encrypted=seal(token);assert.equal(encrypted.includes('test-token'),false);assert.deepEqual(unseal(encrypted),token);const corrupted=Buffer.from(encrypted,'base64');corrupted[30]^=1;assert.throws(()=>unseal(corrupted.toString('base64')))});
-test('Stripe direct charge routes to connected company and retains 1%, not gross',async()=>{const original=global.fetch;const calls=[];global.fetch=async(url,init)=>{calls.push({url,init});let value;if(url.includes('/rpc/')){const b=JSON.parse(init.body);value=b.action==='subscription'?{plan:'growth',status:'active',current_period_end:'2099-01-01'}:{stripe_account_id:'acct_cleaner'};}else if(url.endsWith('/account'))value={id:'acct_1T56IvFn9iiryRd5'};else if(url.includes('/accounts/'))value={id:'acct_cleaner',type:'standard',charges_enabled:true,details_submitted:true};else value={url:'https://checkout.stripe.com/test-only'};return Response.json(value)};try{const result=await quickLink(context,{gateway:'stripe',amount:10000,description:'Office clean',request_id:'00000000-0000-4000-8000-000000000003'});assert.equal(result.application_fee_amount,100);const call=calls.at(-1);assert.equal(call.init.headers['Stripe-Account'],'acct_cleaner');assert.equal(call.init.body.get('payment_intent_data[application_fee_amount]'),'100');assert.equal(call.init.body.get('billing_address_collection'),'required');assert.equal(call.init.body.get('line_items[0][price_data][currency]'),'gbp');assert.equal(call.init.body.get('line_items[0][price_data][unit_amount]'),'10000');}finally{global.fetch=original}});
+test('Stripe direct charge routes to connected company and retains 1%, not gross',async()=>{const original=global.fetch;const calls=[];global.fetch=async(url,init)=>{calls.push({url,init});let value;if(url.includes('/rpc/')){const b=JSON.parse(init.body);value=b.action==='subscription'?{plan:'growth',status:'active',current_period_end:'2099-01-01'}:{stripe_account_id:'acct_cleaner'};}else if(url.includes('/rest/v1/clients?'))value=[{id:'00000000-0000-4000-8000-000000000004'}];else if(url.endsWith('/account'))value={id:'acct_1T56IvFn9iiryRd5'};else if(url.includes('/accounts/'))value={id:'acct_cleaner',type:'standard',charges_enabled:true,details_submitted:true,capabilities:{card_payments:'active'}};else value={url:'https://checkout.stripe.com/test-only'};return Response.json(value)};try{const result=await quickLink(context,{gateway:'stripe',amount:10000,description:'Office clean',client_id:'00000000-0000-4000-8000-000000000004',request_id:'00000000-0000-4000-8000-000000000003'});assert.equal(result.application_fee_amount,100);const call=calls.at(-1);assert.equal(call.init.headers['Stripe-Account'],'acct_cleaner');assert.equal(call.init.body.get('payment_intent_data[application_fee_amount]'),'100');assert.equal(call.init.body.get('billing_address_collection'),'required');assert.equal(call.init.body.get('metadata[client_id]'),'00000000-0000-4000-8000-000000000004');assert.equal(call.init.body.get('line_items[0][price_data][currency]'),'gbp');assert.equal(call.init.body.get('line_items[0][price_data][unit_amount]'),'10000');}finally{global.fetch=original}});
 test('Starter cannot bypass Growth/Scale gate by calling API logic',async()=>{const original=global.fetch;global.fetch=async()=>Response.json({plan:'starter',status:'active',current_period_end:'2099-01-01'});try{await assert.rejects(()=>quickLink(context,{gateway:'stripe',amount:10000}),/GROWTH_OR_SCALE_REQUIRED/)}finally{global.fetch=original}});
 test('subscription price tampering fails before provider access',async()=>{await assert.rejects(()=>checkout(context,{plan:'starter',interval:'month',amount:1}),/INVALID_REQUEST/)});
 test('OAuth callback requires matching browser state cookie',async()=>{await assert.rejects(()=>oauthCallback({url:'/api/payment-oauth?state='+ 'a'.repeat(64)+'&code=x',headers:{}},{}),/INVALID_OAUTH_STATE/)});
@@ -447,4 +447,58 @@ test('a concurrent newer checkout claim prevents a stale replacement from creati
  const sequence=mockReplacement(t,{stale:true});
  await assert.rejects(()=>checkout(context,previousPeriod),/CHECKOUT_RETRY/);
  assert.deepEqual(sequence,['list','expire','claim']);
+});
+
+test('checkout reuses the exact still-open same-owner plan and period without making any Stripe writes',async t=>{
+ const sessionUrl='https://checkout.stripe.com/g/pay/'+stripeOld.id+'#original';
+ const writes=[];
+ t.mock.method(global,'fetch',async(url,init)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/account'))return Response.json({id:'acct_1T56IvFn9iiryRd5'});
+  if(path.endsWith('/prices/'+oldClaim.price))return Response.json({active:true,currency:'gbp',unit_amount:29999,recurring:{interval:'month',interval_count:1}});
+  if(path.endsWith('/cleanma_payment_store')){
+   const {action}=JSON.parse(init.body);
+   assert.ok(['binding','latest_checkout_claim'].includes(action));
+   return Response.json(action==='binding'?null:oldClaim);
+  }
+  if(init.method)writes.push(path);
+  assert.equal(path,'/v1/checkout/sessions');
+  return Response.json({data:[{...stripeOld,url:sessionUrl,expires_at:Math.floor(Date.now()/1000)+3600}],has_more:false});
+ });
+ assert.deepEqual(await checkout(context,{plan:'scale',interval:'month'}),{url:sessionUrl});
+ assert.deepEqual(writes,[]);
+});
+
+test('the app origin allows only authenticated SaaS checkout/status, not arbitrary or Connect origins',async t=>{
+ const {default:handler}=await import('../api/payments.js');
+ const previous=process.env.SUPABASE_ANON_KEY;
+ process.env.SUPABASE_ANON_KEY='mock-anon';
+ t.after(()=>{if(previous===undefined)delete process.env.SUPABASE_ANON_KEY;else process.env.SUPABASE_ANON_KEY=previous;});
+ let requests=0;
+ let binding=null;
+ t.mock.method(global,'fetch',async (url,init)=>{
+  requests++;
+  if(url.endsWith('/auth/v1/user'))return Response.json(context.user);
+  if(url.includes('/rest/v1/profiles?'))return Response.json([{id:context.user.id,company_id:context.company,role:'owner',is_active:true}]);
+  assert.ok(url.endsWith('/cleanma_payment_store'));
+  const {action,payload}=JSON.parse(init.body);
+  assert.deepEqual(payload,{company:context.company});
+  if(action==='binding')return Response.json(binding);
+  assert.equal(action,'subscription');
+  return Response.json({status:'active',current_period_end:binding?'2099-01-01':null});
+ });
+ async function send(origin,action,authorization){
+  const res={setHeader(){},end(value){this.result=JSON.parse(value);}};
+  await handler({method:'POST',headers:{origin,authorization},body:{action,company_id:'ignored'}},res);
+  return {status:res.statusCode,result:res.result};
+ }
+ assert.equal((await send('https://cleanmaapp.online.example.invalid','saas-billing-status','Bearer token')).status,403);
+ assert.equal((await send('https://cleanmaapp.online','connect','Bearer token')).status,403);
+ assert.deepEqual((await send('https://cleanmaapp.online','checkout')).result,{error:'UNAUTHORISED'});
+ assert.equal(requests,0);
+ assert.deepEqual(await send('https://cleanmaapp.online','saas-billing-status','Bearer token'),{status:200,result:{manage:false,paid:false}});
+ binding={status:'active',subscription_id:'sub_mock'};
+ assert.deepEqual(await send('https://cleanmaapp.com','saas-billing-status','Bearer token'),{status:200,result:{manage:true,paid:true}});
+ binding={status:'past_due',subscription_id:'sub_mock'};
+ assert.deepEqual(await send('https://cleanmaapp.com','saas-billing-status','Bearer token'),{status:200,result:{manage:true,paid:false}});
 });

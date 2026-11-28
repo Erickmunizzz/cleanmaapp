@@ -100,7 +100,7 @@ function CollectFromClient({ companyId, enabled, checking, stripeReadiness }: { 
   const platform = valid ? Math.round(gross / 100) : 0;
   const create = useMutation({
     mutationFn: async () => {
-      const result=await paymentApi({action:'quick-link',gateway:provider,amount:gross,description,request_id:requestId});
+      const result=await paymentApi({action:'quick-link',client_id:customer,gateway:provider,amount:gross,description,request_id:requestId});
       return result.url;
     },
   });
@@ -149,6 +149,8 @@ function CollectFromClient({ companyId, enabled, checking, stripeReadiness }: { 
         {create.error && !["CONNECT_STRIPE_FIRST", "STRIPE_ACCOUNT_NOT_READY"].includes(create.error.message) &&
           <p role="alert" className="text-sm text-destructive">{create.error.message === "STRIPE_ACCOUNT_MISMATCH"
             ? "Could not verify your Stripe account. Check Payment & Accounting Connections."
+            : create.error.message === "CLIENT_NOT_AVAILABLE"
+            ? "Select an active client from this workspace."
             : "Could not create the Stripe link. Check your details and try again."}</p>}
       </form>
     </section>
