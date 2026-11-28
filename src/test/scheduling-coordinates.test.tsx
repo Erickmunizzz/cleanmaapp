@@ -3,8 +3,8 @@ import {expect, test, vi} from "vitest";
 import {SchedulingCalendar} from "@/components/admin/SchedulingCalendar";
 import {newJobChecklist} from "@/lib/job-form";
 
-const {insert, update, eq} = vi.hoisted(() => ({
-  insert: vi.fn(), update: vi.fn(), eq: vi.fn(),
+const {insert, update, eq, scheduled} = vi.hoisted(() => ({
+  insert: vi.fn(), update: vi.fn(), eq: vi.fn(), scheduled: new Date().toISOString(),
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({data: {companyId: "company"}}),
@@ -14,7 +14,7 @@ vi.mock("@tanstack/react-query", () => ({
       clients: [],
       staff: [],
       jobs: [{
-        id: "existing", title: "Existing visit", scheduled_date: new Date().toISOString(),
+        id: "existing", title: "Existing visit", scheduled_date: scheduled,
         client_id: null, staff_id: null, duration_minutes: 60, priority: "medium", notes: null,
         site_latitude: 51.51, site_longitude: -0.12,
       }],
@@ -64,7 +64,7 @@ test("calendar starts new shifts with the same checklist and can set and edit ch
   fireEvent.change(screen.getByLabelText("Site longitude"), {target: {value: "-0.13"}});
   fireEvent.click(screen.getByRole("button", {name: "Save shift"}));
   await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({
-    title: "Existing visit", site_latitude: 51.51, site_longitude: -0.13,
+    title: "Existing visit", scheduled_date: scheduled, site_latitude: 51.51, site_longitude: -0.13,
   })));
   expect(update.mock.calls[0]?.[0]).not.toHaveProperty("checklist");
   expect(eq.mock.calls).toEqual([["company_id", "company"], ["id", "existing"]]);

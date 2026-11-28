@@ -16,3 +16,28 @@ export function jobSiteCoordinates(latitude: string, longitude: string) {
   }
   return { site_latitude, site_longitude };
 }
+
+const londonWallClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+export function londonJobInstant(date: string, time: string) {
+  const input = date + "T" + time + ":00.000Z";
+  const target = Date.parse(input);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(date + "T" + time)
+    || !Number.isFinite(target) || new Date(target).toISOString() !== input) {
+    throw new Error("Enter a valid scheduled date and time.");
+  }
+
+  // London is either UTC or UTC+1. Preserve the calendar's existing choice of
+  // the later instant in the repeated autumn hour, and reject the skipped hour.
+  for (const candidate of [target, target - 3_600_000]) {
+    const instant = new Date(candidate);
+    const parts = londonWallClock.formatToParts(instant);
+    const get = (name: string) => parts.find(part => part.type === name)?.value;
+    if (date === get("year") + "-" + get("month") + "-" + get("day")
+      && time === get("hour") + ":" + get("minute")) return instant.toISOString();
+  }
+  throw new Error("This time does not exist in Europe/London. Choose another time.");
+}

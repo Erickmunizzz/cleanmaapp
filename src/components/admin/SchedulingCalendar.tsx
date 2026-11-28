@@ -4,7 +4,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { adminRecordsOptions } from "@/lib/admin-records.query";
 import { ownerContextOptions } from "@/lib/owner-context";
-import { jobSiteCoordinates, newJobChecklist } from "@/lib/job-form";
+import { jobSiteCoordinates, londonJobInstant, newJobChecklist } from "@/lib/job-form";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -12,22 +12,11 @@ import { toast } from "sonner";
 
 type View = "Day" | "Week" | "Month" | "List";
 const key = (d: Date) => new Intl.DateTimeFormat("en-CA", {timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+const clock = (d: Date) => d.toLocaleTimeString("en-GB", {timeZone:"Europe/London",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const day = (s:string) => new Date(s+"T12:00:00Z");
 const shift = (d:Date,n:number) => new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+n,12));
 const initials=(s:string)=>s.split(" ").map(w=>w[0]??"").slice(0,2).join("").toUpperCase();
 const field="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm";
-function londonInstant(date:string,time:string) {
-  const target=Date.parse(date+"T"+time+":00Z");
-  let candidate=target;
-  for(let i=0;i<3;i++){
-    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(candidate));
-    const p=(name:string)=>parts.find(x=>x.type===name)?.value??"";
-    const rendered=Date.parse(p("year")+"-"+p("month")+"-"+p("day")+"T"+p("hour")+":"+p("minute")+":00Z");
-    if(rendered===target)return new Date(candidate).toISOString();
-    candidate+=target-rendered;
-  }
-  throw new Error("This time does not exist in Europe/London. Choose another time.");
-}
 export function SchedulingCalendar(){
  const subscription = useSubscription();
  const {data}=useSuspenseQuery(adminRecordsOptions);
@@ -55,9 +44,13 @@ export function SchedulingCalendar(){
  const range=view==="Month"?a.toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"}):view==="Day"?a.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"Week "+week+" • "+monday.getUTCDate()+"–"+shift(monday,6).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
  function move(n:number){setAnchor(key(view==="Month"?new Date(Date.UTC(a.getUTCFullYear(),a.getUTCMonth()+n,1,12)):shift(a,n*(view==="Day"?1:7))))}
  async function create(date=anchor){if(!await subscription.requireCapacity("jobs",date))return;setEditing(null);setError("");setForm({title:"",date,time:"09:00",client_id:"",staff_id:employee,duration:"",priority:"medium",notes:"",site_latitude:"",site_longitude:""});setOpen(true)}
- function edit(j:Job){setEditing(j.id);setError("");setForm({title:j.title,date:key(new Date(j.scheduled_date)),time:new Date(j.scheduled_date).toLocaleTimeString("en-GB",{timeZone:"Europe/London",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}),client_id:j.client_id??"",staff_id:j.staff_id??"",duration:j.duration_minutes===null?"":String(j.duration_minutes),priority:j.priority,notes:j.notes??"",site_latitude:j.site_latitude?.toString()??"",site_longitude:j.site_longitude?.toString()??""});setOpen(true)}
+ function edit(j:Job){setEditing(j.id);setError("");setForm({title:j.title,date:key(new Date(j.scheduled_date)),time:clock(new Date(j.scheduled_date)),client_id:j.client_id??"",staff_id:j.staff_id??"",duration:j.duration_minutes===null?"":String(j.duration_minutes),priority:j.priority,notes:j.notes??"",site_latitude:j.site_latitude?.toString()??"",site_longitude:j.site_longitude?.toString()??""});setOpen(true)}
  async function save(e:FormEvent){e.preventDefault();if(!companyId||busy)return;setBusy(true);setError("");try{
- const payload={title:form.title.trim(),client_id:form.client_id||null,staff_id:form.staff_id||null,scheduled_date:londonInstant(form.date,form.time),duration_minutes:form.duration?Number(form.duration):null,priority:form.priority,notes:form.notes.trim()||null,...jobSiteCoordinates(form.site_latitude,form.site_longitude)};
+ const current = editing ? data.jobs.find(job => job.id === editing)?.scheduled_date : undefined;
+ // Preserve the original instant on unrelated edits, including the repeated hour in October.
+ const scheduled_date = current && key(new Date(current)) === form.date && clock(new Date(current)) === form.time
+  ? current : londonJobInstant(form.date, form.time);
+ const payload={title:form.title.trim(),client_id:form.client_id||null,staff_id:form.staff_id||null,scheduled_date,duration_minutes:form.duration?Number(form.duration):null,priority:form.priority,notes:form.notes.trim()||null,...jobSiteCoordinates(form.site_latitude,form.site_longitude)};
  if(!editing&&!await subscription.requireCapacity("jobs",form.date))return;
  if(!payload.title)throw new Error("Enter a shift title.");
  const r=editing?await supabase.from("jobs").update(payload).eq("company_id",companyId).eq("id",editing).select("id").single():await supabase.from("jobs").insert({...payload,company_id:companyId,status:"scheduled",checklist:newJobChecklist()}).select("id").single();

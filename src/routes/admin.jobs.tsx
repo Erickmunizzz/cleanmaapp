@@ -1,7 +1,7 @@
 import { LIMIT_MESSAGE } from "@/lib/subscriptions";
 import { useSubscription } from "@/components/admin/SubscriptionProvider";
 import { useEffect, useState } from "react";
-import { jobSiteCoordinates, newJobChecklist } from "@/lib/job-form";
+import { jobSiteCoordinates, londonJobInstant, newJobChecklist } from "@/lib/job-form";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckSquare, Clock3, LogIn, LogOut, Plus, Square } from "lucide-react";
@@ -42,7 +42,7 @@ type Job = {
 
 const card = "rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]";
 const input = "h-10 w-full rounded-xl border border-border bg-card px-3 text-[13.5px] outline-none focus:border-primary";
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 
 const statusStyle: Record<string, string> = {
   scheduled: "bg-primary-soft text-primary",
@@ -219,16 +219,15 @@ function AddJobDialog({ open, onOpenChange, companyId }: { open: boolean; onOpen
   const create = useMutation({
     mutationFn: async () => {
       const coordinates = jobSiteCoordinates(form.site_latitude, form.site_longitude);
-      const scheduled = new Date(form.scheduled_date);
-      if (!Number.isFinite(scheduled.getTime())) throw new Error("Enter a valid scheduled date.");
-      const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(scheduled);
-      if (!await subscription.requireCapacity("jobs", month)) throw new Error(LIMIT_MESSAGE);
+      const [date = "", time = ""] = form.scheduled_date.split("T");
+      const scheduled = londonJobInstant(date, time);
+      if (!await subscription.requireCapacity("jobs", date)) throw new Error(LIMIT_MESSAGE);
       const { error } = await supabase.from("jobs").insert({
         company_id: companyId,
         title: form.title,
         client_id: form.client_id || null,
         staff_id: form.staff_id || null,
-        scheduled_date: scheduled.toISOString(),
+        scheduled_date: scheduled,
         ...coordinates,
         notes: form.notes || null,
         checklist: newJobChecklist(),
@@ -265,7 +264,7 @@ function AddJobDialog({ open, onOpenChange, companyId }: { open: boolean; onOpen
             {people.data?.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <label className="block text-[12px] text-muted-foreground">
-            <span className="mb-1 flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" /> Scheduled date</span>
+            <span className="mb-1 flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" /> Scheduled date (London time)</span>
             <input className={input} type="datetime-local" required value={form.scheduled_date} onChange={(e) => setForm({ ...form, scheduled_date: e.target.value })} />
           </label>
           <fieldset className="space-y-2"><legend className="text-xs">Service location coordinates (200 m GPS check-in)</legend>
