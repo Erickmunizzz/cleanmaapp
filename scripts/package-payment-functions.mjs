@@ -5,7 +5,11 @@ const core=await fs.readFile('server/payments.mjs','utf8');
 const routes = ['payments', 'employee-invite', 'payment-oauth', 'xero/callback', 'stripe/connect/callback', 'stripe-webhook'];
 for(const name of routes){
  const dir=base+'/functions/api/'+name+'.func';await fs.mkdir(dir,{recursive:true});
- const entry=(await fs.readFile('api/'+(name === 'xero/callback' ? 'payment-oauth' : name)+'.js','utf8')).replace(/(?:\.\.\/)+server\/payments\.mjs/,'./payments.mjs');
+ let entry=(await fs.readFile('api/'+(name === 'xero/callback' ? 'payment-oauth' : name)+'.js','utf8')).replace(/(?:\.\.\/)+server\/payments\.mjs/,'./payments.mjs');
+ if(name==='employee-invite'){
+  entry=entry.replace('../server/cleaner-invite-mail.mjs','./cleaner-invite-mail.mjs');
+  await fs.copyFile('server/cleaner-invite-mail.mjs',dir+'/cleaner-invite-mail.mjs');
+ }
  await fs.writeFile(dir+'/index.js',entry);await fs.writeFile(dir+'/payments.mjs',core);
  await fs.writeFile(dir+'/package.json',JSON.stringify({type:'module'}));
  await fs.writeFile(dir+'/.vc-config.json',JSON.stringify({runtime:'nodejs24.x',handler:'index.js',launcherType:'Nodejs',shouldAddHelpers:false}));

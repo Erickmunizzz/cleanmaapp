@@ -10,7 +10,7 @@ export async function inviteEmployee(id: string) {
     cache: "no-store",
   });
   const result = await response.json() as {
-    status?: "sent" | "already_active" | "email_unconfigured";
+    status?: "sent" | "already_sent" | "already_active" | "email_unconfigured";
     error?: string;
   };
   if (!response.ok) throw new Error(result.error ?? "Invitation failed.");

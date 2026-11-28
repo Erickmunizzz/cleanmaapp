@@ -103,7 +103,7 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
         if (!employee.profile_id) {
           try {
             const result = await inviteEmployee(employee.id);
-            if (result.status === "email_unconfigured") toast.info("Invitation pending. Configure Resend to send invitation emails.");
+            if (result.status === "email_unconfigured") toast.info("Invitation pending. Set up Zoho email delivery to send invitations.");
             if (result.status === "sent") toast.success("Employee invitation emailed.");
           } catch (error) {
             toast.error(error instanceof Error ? error.message : "Invitation failed. Retry from Employees.");

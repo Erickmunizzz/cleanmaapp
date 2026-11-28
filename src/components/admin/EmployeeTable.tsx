@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarDays, KeyRound, Lock, MessageCircle, Pencil, QrCode, Trash2, Unlock } from "lucide-react";
+import { CalendarDays, KeyRound, Lock, Mail, MessageCircle, Pencil, QrCode, Trash2, Unlock } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { readAllRows } from "@/lib/supabase-pages";
 import { toast } from "sonner";
+import { inviteEmployee } from "@/lib/employee-invite";
 
 type Employee = Tables<"staff">;
 type Detail = { employee: Employee; kind: "keys" | "schedule" | "qr" | "archive" };
@@ -52,6 +53,17 @@ export function EmployeeTable({ companyId, rows, jobs, onEdit, onDelete, refresh
     onSuccess: async () => { await refresh(); setDetail(null); },
     onError: (error: Error) => toast.error(error.message),
   });
+  const invite = useMutation({
+    mutationFn: (employee: Employee) => inviteEmployee(employee.id),
+    onSuccess: async (result) => {
+      if (result.status === "already_active") toast.info("This Cleaner already has active access.");
+      else if (result.status === "already_sent") toast.info("A valid invitation has already been sent.");
+      else if (result.status === "email_unconfigured") toast.info("Invitation pending. Set up Zoho email delivery.");
+      else if (result.status === "sent") toast.success("Invitation sent.");
+      await refresh();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
   const onLeave = new Set(leave.data?.map(row => row.staff_id));
   const schedule = detail?.kind === "schedule" ? jobs.filter(job => job.staff_id === detail.employee.id) : [];
   const qrUrl = detail?.kind === "qr" ? new URL("/admin/employees", window.location.origin) : null;
@@ -83,6 +95,9 @@ export function EmployeeTable({ companyId, rows, jobs, onEdit, onDelete, refresh
               {employee.is_active && employee.profile_id
                 ? <Link to="/admin/employees" search={{ q: "", tab: "notifications", employee: employee.id }} className={iconClass} title="Message" aria-label={`Message ${employee.name}`}><MessageCircle className="size-4" /></Link>
                 : <button type="button" className={iconClass} disabled title="An active linked cleaner account is required" aria-label="Message unavailable"><MessageCircle className="size-4" /></button>}
+              {employee.is_active && employee.email && <button type="button" className={iconClass}
+                title="Send or renew invitation" aria-label={`Send or renew invitation for ${employee.name}`}
+                disabled={invite.isPending} onClick={() => invite.mutate(employee)}><Mail className="size-4" /></button>}
               <button type="button" className={iconClass} title="Schedule" aria-label={`Schedule for ${employee.name}`} onClick={() => setDetail({ employee, kind: "schedule" })}><CalendarDays className="size-4" /></button>
               <button type="button" className={iconClass} title="Employee QR code" aria-label={`QR code for ${employee.name}`} onClick={() => setDetail({ employee, kind: "qr" })}><QrCode className="size-4" /></button>
               <button type="button" className={iconClass} title={employee.is_active ? "Archive" : "Restore"} aria-label={`${employee.is_active ? "Archive" : "Restore"} ${employee.name}`} onClick={() => setDetail({ employee, kind: "archive" })}>{employee.is_active ? <Lock className="size-4" /> : <Unlock className="size-4" />}</button>

@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
+      "path": "/api/employee-invite?task=retry-notices",
+      "schedule": "17 9 * * *"
+    },
+    {
       "path": "/api/cron/reminders?slot=summer",
       "schedule": "0 6 * * *"
     },
