@@ -15,8 +15,29 @@ function employeeRecord(company, id) {
 }
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const mailErrors = ['MAIL_UNCONFIGURED', 'UNAUTHORIZED', 'MAIL_SMTP_AUTH_FAILED',
+const mailErrors = ['MAIL_UNCONFIGURED', 'MAIL_BRIDGE_UNAUTHORIZED', 'MAIL_GATEWAY_UNAUTHORIZED', 'MAIL_SMTP_AUTH_FAILED',
   'MAIL_SMTP_CONNECTION_FAILED', 'MAIL_SMTP_REJECTED', 'MAIL_DELIVERY_FAILED', 'INVALID_MAIL'];
+
+async function dispatchCleanerMail(secret, message) {
+  const response = await fetch(env('SUPABASE_URL') + '/functions/v1/cleaner-mail', {
+    method: 'POST',
+    headers: {
+      apikey: env('SUPABASE_ANON_KEY'),
+      'X-CleanMa-Mail-Key': secret,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(message),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json().catch(() => null);
+  if (response.status === 401) {
+    const bridgeRejected = ['UNAUTHORIZED', 'MAIL_BRIDGE_UNAUTHORIZED'].includes(result?.message);
+    throw new Error(bridgeRejected ? 'MAIL_BRIDGE_UNAUTHORIZED' : 'MAIL_GATEWAY_UNAUTHORIZED');
+  }
+  if (!response.ok) throw new Error(mailErrors.includes(result?.message) ? result.message : 'MAIL_DELIVERY_FAILED');
+  if (result?.message !== 'ACCEPTED_BY_SMTP') throw new Error('MAIL_DELIVERY_FAILED');
+}
 
 async function linkedCleaner(path, employee, company, staffId, email) {
   if (employee.profile_id) return employee.profile_id;
@@ -144,8 +165,10 @@ export default async function handler(req, res) {
     if (employee.invitation_sent_at) return json(res, 200, {status: 'sent'});
 
     const missing = [];
-    if (!process.env.CLEANMA_INVITE_FROM?.trim()) missing.push('CLEANMA_INVITE_FROM');
-    if (!/^[A-Za-z0-9_-]{43,}$/.test(process.env.CLEANMA_INVITE_MAIL_SECRET || '')) missing.push('CLEANMA_INVITE_MAIL_SECRET');
+    const from = process.env.CLEANMA_INVITE_FROM?.trim();
+    const mailSecret = process.env.CLEANMA_INVITE_MAIL_SECRET?.trim() || '';
+    if (!from) missing.push('CLEANMA_INVITE_FROM');
+    if (!/^[A-Za-z0-9_-]{43,}$/.test(mailSecret)) missing.push('CLEANMA_INVITE_MAIL_SECRET');
     if (missing.length) return json(res, 200, {status: 'email_unconfigured',
       detail: 'Check Vercel Production: ' + missing.join(', ') + '.'});
     stage = 'link_cleaner';
@@ -169,13 +192,8 @@ export default async function handler(req, res) {
         setupUrl.searchParams.get('type') !== 'recovery' || !setupUrl.searchParams.get('token') ||
         setupUrl.searchParams.get('redirect_to') !== redirectTo) throw new Error('INVALID_CLEANER_SETUP_LINK');
     stage = 'zoho_smtp';
-    const dispatch = await request(env('SUPABASE_URL') + '/functions/v1/cleaner-mail', {
-      method: 'POST',
-      headers: {'X-CleanMa-Mail-Key': env('CLEANMA_INVITE_MAIL_SECRET'), 'Content-Type': 'application/json'},
-      body: JSON.stringify({from: env('CLEANMA_INVITE_FROM'), to: email,
-        messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl.href)}),
-    }, mailErrors);
-    if (dispatch?.message !== 'ACCEPTED_BY_SMTP') throw new Error('MAIL_NOT_ACCEPTED');
+    await dispatchCleanerMail(mailSecret, {from, to: email,
+      messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl.href)});
     stage = 'record_sent';
     await supabaseAdmin(path + '&profile_id=eq.' + profileId, {invitation_sent_at: new Date().toISOString()}, 'PATCH');
     return json(res, 200, {status: 'sent'});
@@ -183,7 +201,9 @@ export default async function handler(req, res) {
     const code = ['INVALID_CLEANER_SETUP_LINK', 'CLEANER_ACCOUNT_UNAVAILABLE', ...mailErrors].includes(error?.message) ? error.message : 'INVITE_FAILED';
     console.warn(JSON.stringify({event: 'cleaner_invite_failed', stage, code}));
     if (code === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured', detail: 'Check the CLEANMA_ZOHO_SMTP_HOST, CLEANMA_ZOHO_SMTP_USER and CLEANMA_ZOHO_SMTP_PASSWORD secrets in Supabase.'});
-    if (stage === 'zoho_smtp' && code === 'UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured', detail: 'CLEANMA_INVITE_MAIL_SECRET must match in Vercel Production and Supabase Edge Function secrets.'});
+    if (stage === 'zoho_smtp' && code === 'MAIL_BRIDGE_UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured', detail: 'CLEANMA_INVITE_MAIL_SECRET must match in Vercel Production and Supabase Edge Function secrets.'});
+    if (code === 'MAIL_GATEWAY_UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured',
+      detail: 'Supabase rejected the request before Cleaner mail authentication. Check that cleaner-mail has Verify JWT off and SUPABASE_ANON_KEY belongs to the same project.'});
     const details = {
       INVALID_CLEANER_SETUP_LINK: 'Check the Cleaner password reset redirect in Supabase Authentication.',
       CLEANER_ACCOUNT_UNAVAILABLE: 'Could not link the Cleaner account. Check whether this email is already in use.',

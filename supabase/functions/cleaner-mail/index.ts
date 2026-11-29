@@ -10,11 +10,11 @@ const result = (status: number, message: string) =>
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return result(405, "METHOD_NOT_ALLOWED");
-  const secret = Deno.env.get("CLEANMA_INVITE_MAIL_SECRET") || "";
+  const secret = Deno.env.get("CLEANMA_INVITE_MAIL_SECRET")?.trim() || "";
   const provided = req.headers.get("X-CleanMa-Mail-Key") || "";
   const a = encoder.encode(secret), b = encoder.encode(provided);
   if (!/^[A-Za-z0-9_-]{43,}$/.test(secret) || a.length !== b.length || !timingSafeEqual(a, b)) {
-    return result(401, "UNAUTHORIZED");
+    return result(401, "MAIL_BRIDGE_UNAUTHORIZED");
   }
 
   const host = Deno.env.get("CLEANMA_ZOHO_SMTP_HOST");

@@ -85,8 +85,12 @@ async function run(t, opts = {}) {
     }
     if(url.pathname === '/functions/v1/cleaner-mail') {
       assert.equal(options.headers['X-CleanMa-Mail-Key'], env.CLEANMA_INVITE_MAIL_SECRET);
+      assert.equal(options.headers.apikey, env.SUPABASE_ANON_KEY);
+      assert.equal(options.headers.Authorization, undefined);
+      assert.equal(options.redirect, 'error');
       outbound = JSON.parse(options.body);
-      if (opts.mailError) return Response.json({message:opts.mailError},{status:503});
+      if (opts.gatewayError) return new Response('Unauthorised',{status:401});
+      if (opts.mailError) return Response.json({message:opts.mailError},{status:opts.mailStatus ?? 503});
       return Response.json({message:'ACCEPTED_BY_SMTP'});
     }
     assert.fail('Unexpected route: ' + url.pathname);
@@ -139,8 +143,19 @@ test('an Auth identity with a different company cannot be linked or sent a link'
   assert.equal(res.statusCode,409); assert(!generated&&!profileCreated); assert.equal(staffBinding,null);
 });
 test('a different bridge secret is distinguished from SMTP authentication failure', async t => {
-  const {res,marked}=await run(t,{mailError:'UNAUTHORIZED'});
+  const {res,marked}=await run(t,{mailError:'MAIL_BRIDGE_UNAUTHORIZED',mailStatus:401});
   assert.equal(res.body.status,'email_unconfigured');
   assert.match(res.body.detail,/CLEANMA_INVITE_MAIL_SECRET must match/);
   assert(!marked);
+});
+
+test('a gateway 401 is distinguished from a bridge secret mismatch even without JSON', async t => {
+  const {res,marked}=await run(t,{gatewayError:true});
+  assert.equal(res.body.status,'email_unconfigured');
+  assert.match(res.body.detail,/Verify JWT off.*SUPABASE_ANON_KEY/);
+  assert(!marked);
+});
+test('whitespace from pasting the bridge secret is not sent as part of the key', async t => {
+  const {res,marked}=await run(t,{env:{CLEANMA_INVITE_MAIL_SECRET:' ' + env.CLEANMA_INVITE_MAIL_SECRET + '\n'}});
+  assert.deepEqual(res.body,{status:'sent'}); assert(marked);
 });
