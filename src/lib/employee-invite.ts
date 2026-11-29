@@ -12,6 +12,7 @@ export async function inviteEmployee(id: string) {
   const result = await response.json() as {
     status?: "sent" | "already_active" | "email_unconfigured";
     error?: string;
+    detail?: string;
   };
   if (!response.ok) throw new Error(result.error ?? "Invitation failed.");
   return result;

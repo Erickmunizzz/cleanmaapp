@@ -20,11 +20,25 @@ async function run(t, opts = {}) {
   for (const [k,v] of Object.entries({...env, ...opts.env})) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   t.after(() => { for (const k of Object.keys({...env,...opts.env})) if (original[k] === undefined) delete process.env[k]; else process.env[k] = original[k]; });
   let outbound, marked = false, generated = false, provisioned = false;
+  let staffBinding = opts.unlinked ? null : profile;
+  let profileCreated = false;
+  const authAccount = {id:staff,email,app_metadata:{cleanma_employee_id: staff, cleanma_company_id:opts.foreign ? profile : company}};
   t.mock.method(globalThis,'fetch', async (input, options) => {
     const url = new URL(input);
     assert.equal(url.origin, db);
     if (url.pathname === '/auth/v1/user') return Response.json({id:'owner'});
     if (url.pathname === '/rest/v1/profiles') {
+      if (options.method === 'POST') {
+        assert.equal(options.headers.Prefer, 'resolution=ignore-duplicates,return=representation');
+        const data = JSON.parse(options.body);
+        assert.deepEqual(data,{id:staff,company_id:company,role:'cleaner',full_name:'Test Cleaner',is_active:true,must_change_password:true});
+        profileCreated = true;
+        return Response.json([data]);
+      }
+      if (url.searchParams.get('select') === 'id,company_id,role,is_active,must_change_password') {
+        assert(profileCreated);
+        return Response.json([{id:staff,company_id:company,role:'cleaner',is_active:true,must_change_password:true}]);
+      }
       if (url.searchParams.get('select') === 'must_change_password') {
         assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
         return Response.json([{must_change_password:!opts.active}]);
@@ -34,11 +48,19 @@ async function run(t, opts = {}) {
     if (url.pathname === '/rest/v1/staff') {
       assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
       if(options.method === 'PATCH') {
+        const body = JSON.parse(options.body);
+        if (body.profile_id) {
+          assert(profileCreated); assert(!staffBinding);
+          assert.equal(url.searchParams.get('profile_id'),'is.null');
+          assert.equal(url.searchParams.get('email'),'eq.' + email);
+          staffBinding = body.profile_id;
+          return Response.json([{profile_id:staffBinding}]);
+        }
         assert(outbound); assert(!opts.mailError);
         marked = true;
         return Response.json([]);
       }
-      return Response.json([{email,profile_id:opts.unlinked ? null : profile,invitation_sent_at:null}]);
+      return Response.json([{name:'Test Cleaner',email,profile_id:staffBinding,invitation_sent_at:null}]);
     }
     if (url.pathname === '/auth/v1/admin/users') {
       provisioned = true;
@@ -47,10 +69,13 @@ async function run(t, opts = {}) {
       assert.equal(body.app_metadata.cleanma_company_id, company);
       assert.equal(body.app_metadata.cleanma_employee_id, staff);
       assert.match(body.password,/^Cm!9-/);
-      return Response.json({id:profile});
+      assert.equal(body.id,staff);
+      if (opts.retry) return Response.json({message:'already exists'},{status:422});
+      return Response.json(authAccount);
     }
+    if (url.pathname === '/auth/v1/admin/users/' + staff) return Response.json(authAccount);
     if (url.pathname === '/auth/v1/admin/users/' + profile) {
-      return Response.json({email,app_metadata:{cleanma_employee_id:staff}});
+      return Response.json({email,app_metadata:{cleanma_employee_id:staff,cleanma_company_id:company}});
     }
     if(url.pathname === '/auth/v1/admin/generate_link') {
       generated = true;
@@ -68,13 +93,14 @@ async function run(t, opts = {}) {
   });
   const res={setHeader(){},end(v){this.body=JSON.parse(v);}};
   await invite({method:'POST', headers:{origin,authorization:'Bearer valid-owner'}, body:{id:staff}}, res);
-  return {res,outbound,marked,generated,provisioned};
+  return {res,outbound,marked,generated,provisioned,staffBinding,profileCreated};
 }
 
 test('Zoho replaces Resend and sends only a one-time password setup link in both branded formats', async t => {
-  const {res,outbound,marked,generated,provisioned}=await run(t,{unlinked:true,env:{RESEND_API_KEY:undefined}});
+  const {res,outbound,marked,generated,provisioned,staffBinding}=await run(t,{unlinked:true,env:{RESEND_API_KEY:undefined}});
   assert.equal(res.statusCode,200); assert.deepEqual(res.body,{status:'sent'});
   assert(marked && generated && provisioned);
+  assert.equal(staffBinding,staff);
   assert.equal(outbound.to,email); assert.equal(outbound.from,env.CLEANMA_INVITE_FROM);
   assert.match(outbound.messageId,/^cleaner-invite-[a-f0-9-]{36}$/);
   assert.match(outbound.text,/Set my password: https:\/\/database\.example\.invalid\/auth\/v1\/verify/);
@@ -89,7 +115,7 @@ test('Zoho replaces Resend and sends only a one-time password setup link in both
 });
 test('missing server sender or secret does not provision a login or consume a recovery link',async t=>{
   const {res,marked,generated,provisioned}=await run(t,{unlinked:true,env:{CLEANMA_INVITE_MAIL_SECRET:undefined}});
-  assert.deepEqual(res.body,{status:'email_unconfigured'}); assert.equal(marked||generated||provisioned,false);
+  assert.equal(res.body.status,'email_unconfigured'); assert.equal(marked||generated||provisioned,false);
 });
 test('an unexpected Auth redirect cannot be emailed',async t=>{
   const {res,outbound,marked}=await run(t,{setupUrl:action.replace(encodeURIComponent(redirect),encodeURIComponent(origin))});
@@ -97,9 +123,24 @@ test('an unexpected Auth redirect cannot be emailed',async t=>{
 });
 test('a provider failure does not record the invitation as sent',async t=>{
   const {res,marked}=await run(t,{mailError:'MAIL_UNCONFIGURED'});
-  assert.deepEqual(res.body,{status:'email_unconfigured'}); assert(!marked);
+  assert.equal(res.body.status,'email_unconfigured'); assert(!marked);
 });
 test('an active cleaner account is never sent a new password link',async t=>{
   const {res,generated,outbound}=await run(t,{active:true});
   assert.deepEqual(res.body,{status:'already_active'}); assert(!generated); assert.equal(outbound,undefined);
+});
+
+test('retry safely resumes the previously provisioned identity even if the first request missed the binding', async t => {
+  const {res,staffBinding,profileCreated,marked}=await run(t,{unlinked:true,retry:true});
+  assert.deepEqual(res.body,{status:'sent'}); assert.equal(staffBinding,staff); assert(profileCreated&&marked);
+});
+test('an Auth identity with a different company cannot be linked or sent a link', async t => {
+  const {res,generated,profileCreated,staffBinding}=await run(t,{unlinked:true,foreign:true});
+  assert.equal(res.statusCode,409); assert(!generated&&!profileCreated); assert.equal(staffBinding,null);
+});
+test('a different bridge secret is distinguished from SMTP authentication failure', async t => {
+  const {res,marked}=await run(t,{mailError:'UNAUTHORIZED'});
+  assert.equal(res.body.status,'email_unconfigured');
+  assert.match(res.body.detail,/CLEANMA_INVITE_MAIL_SECRET must match/);
+  assert(!marked);
 });

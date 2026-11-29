@@ -51,11 +51,19 @@ Deno.serve(async (req) => {
       subject: mail.subject, text: mail.text, html: mail.html,
       messageId: `<${mail.messageId}@cleanmaapp.com>`,
     });
-    if (info.accepted.length !== 1 || info.rejected.length) return result(502, "MAIL_DELIVERY_FAILED");
+    if (info.accepted.length !== 1 || info.rejected.length) return result(502, "MAIL_SMTP_REJECTED");
     return result(200, "ACCEPTED_BY_SMTP");
-  } catch {
-    // SMTP failures can include email addresses, so do not print provider data.
-    return result(502, "MAIL_DELIVERY_FAILED");
+  } catch (error) {
+    const smtp = error as { code?: string; responseCode?: number };
+    const code = smtp?.code;
+    const status = smtp?.responseCode;
+    const failure = code === "EAUTH" || status === 535 ? "MAIL_SMTP_AUTH_FAILED"
+      : code === "EENVELOPE" || typeof status === "number" && status >= 500 ? "MAIL_SMTP_REJECTED"
+      : ["ECONNECTION", "ESOCKET", "ETIMEDOUT", "EDNS", "ETLS"].includes(code ?? "") ? "MAIL_SMTP_CONNECTION_FAILED"
+      : "MAIL_DELIVERY_FAILED";
+    // Do not log errors containing SMTP payload, addresses or credentials.
+    console.warn(failure);
+    return result(502, failure);
   } finally {
     transport.close();
   }

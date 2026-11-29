@@ -21,7 +21,7 @@ export function InviteEmployee({ employees, refresh }: {
         try {
           const invitation = await inviteEmployee(employee.id);
           if (invitation.status === "sent") sent++;
-          if (invitation.status === "email_unconfigured") issues.push(employee.name + " (email delivery needs setup)");
+          if (invitation.status === "email_unconfigured") issues.push(employee.name + " (" + (invitation.detail ?? "Zoho email delivery needs setup") + ")");
         } catch (error) {
           issues.push(employee.name + " (" + (error instanceof Error ? error.message : "delivery failed") + ")");
         }

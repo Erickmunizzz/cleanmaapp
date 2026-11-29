@@ -29,7 +29,7 @@ The Owner initiates the invitation in **Staff → Employees**. Existing workspac
 3. In **Vercel → cleanmaapp → Settings → Environment Variables → Production**, keep `CLEANMA_INVITE_FROM` set to the Zoho-authorised From, such as `CleanMa <contact@cleanmaapp.com>`. Add the same `CLEANMA_INVITE_MAIL_SECRET` used in Supabase and redeploy the app. No Resend key is needed. No landing deployment is needed.
 4. The Edge Function is `cleaner-mail`; it authenticates only with the independent server-only secret. If deploying into another project, use `supabase functions deploy cleaner-mail --no-verify-jwt`. In **Supabase → Authentication → URL Configuration**, verify the exact recovery redirect `https://cleanmaapp.com/auth?mode=recovery&role=cleaner` is allowed. The app rejects unexpected return URLs rather than sending a broken link.
 
-The invitation is **not** the Supabase “Invite user” template. Previously delivered messages are not changed. This rollout does not modify database schema, auth triggers or add an Owner acceptance notification.
+The invitation is **not** the Supabase “Invite user” template. Previously delivered messages are not changed. If an unsent invitation failed, use the envelope on that employee’s row instead of creating a duplicate. The app reports sender/secret, recovery-link, and Zoho errors separately without logging credentials or invite links. This rollout does not modify database schema, auth triggers or add an Owner acceptance notification.
 
 ## Verification
 

@@ -1,17 +1,67 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import {body, env, json, origin, owner, request} from '../server/payments.mjs';
 
-function supabaseAdmin(path, data, method = 'POST') {
+function supabaseAdmin(path, data, method = 'POST', prefer = 'return=representation') {
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
   return request(env('SUPABASE_URL') + path, {
     method,
-    headers: {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=representation'},
+    headers: {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: prefer},
     body: data === undefined ? undefined : JSON.stringify(data),
   });
 }
 
 function employeeRecord(company, id) {
   return '/rest/v1/staff?company_id=eq.' + company + '&id=eq.' + id + '&is_active=eq.true';
+}
+
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const mailErrors = ['MAIL_UNCONFIGURED', 'UNAUTHORIZED', 'MAIL_SMTP_AUTH_FAILED',
+  'MAIL_SMTP_CONNECTION_FAILED', 'MAIL_SMTP_REJECTED', 'MAIL_DELIVERY_FAILED', 'INVALID_MAIL'];
+
+async function linkedCleaner(path, employee, company, staffId, email) {
+  if (employee.profile_id) return employee.profile_id;
+  // Use the stable staff UUID for a newly provisioned identity so retries can
+  // recover after mail or network failures without searching Auth by email.
+  let account;
+  try {
+    account = await supabaseAdmin('/auth/v1/admin/users', {
+      id: staffId, email, email_confirm: true, password: 'Cm!9-' + randomBytes(24).toString('base64url'),
+      app_metadata: {cleanma_employee_id: staffId, cleanma_company_id: company},
+    });
+  } catch {
+    const [current] = await supabaseAdmin(path + '&select=profile_id', undefined, 'GET');
+    if (current?.profile_id) return current.profile_id;
+    try { account = await supabaseAdmin('/auth/v1/admin/users/' + staffId, undefined, 'GET'); }
+    catch { throw new Error('CLEANER_ACCOUNT_UNAVAILABLE'); }
+  }
+  if (!uuid.test(account?.id || '') || account.email?.trim().toLowerCase() !== email ||
+      account.app_metadata?.cleanma_employee_id !== staffId ||
+      account.app_metadata?.cleanma_company_id !== company) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+
+  // Some Auth versions attach app_metadata after the INSERT trigger. Keep the
+  // trigger's existing path, and complete the same scoped binding only if it
+  // did not already happen. Never overwrite a profile or a manual binding.
+  const [current] = await supabaseAdmin(path + '&select=profile_id,email,name', undefined, 'GET');
+  if (!current || current.email?.trim().toLowerCase() !== email) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+  if (current.profile_id) {
+    if (current.profile_id !== account.id) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+    return account.id;
+  }
+  const profilePath = '/rest/v1/profiles?select=id,company_id,role,is_active,must_change_password&id=eq.' + account.id;
+  await supabaseAdmin('/rest/v1/profiles?on_conflict=id', {
+    id: account.id, company_id: company, role: 'cleaner', full_name: current.name,
+    is_active: true, must_change_password: true,
+  }, 'POST', 'resolution=ignore-duplicates,return=representation');
+  const [profile] = await supabaseAdmin(profilePath, undefined, 'GET');
+  if (!profile || profile.company_id !== company || profile.role !== 'cleaner' ||
+      !profile.is_active || !profile.must_change_password) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+  const [bound] = await supabaseAdmin(path + '&profile_id=is.null&email=eq.' + encodeURIComponent(current.email),
+    {profile_id: account.id}, 'PATCH');
+  if (bound?.profile_id !== account.id) {
+    const [refreshed] = await supabaseAdmin(path + '&select=profile_id,email', undefined, 'GET');
+    if (refreshed?.profile_id !== account.id || refreshed.email?.trim().toLowerCase() !== email) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+  }
+  return account.id;
 }
 
 // Keep both formats usable for clients that block images or do not render HTML.
@@ -78,9 +128,10 @@ export default async function handler(req, res) {
   let ctx;
   try { ctx = await owner(req); }
   catch { return json(res, 403, {error: 'An active owner account is required.'}); }
+  let stage = 'read_employee';
   try {
     const {id} = await body(req);
-    if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+    if (typeof id !== 'string' || !uuid.test(id)) {
       return json(res, 400, {error: 'Invalid employee.'});
     }
     const path = employeeRecord(ctx.company, id);
@@ -92,32 +143,24 @@ export default async function handler(req, res) {
     }
     if (employee.invitation_sent_at) return json(res, 200, {status: 'sent'});
 
-    if (!process.env.CLEANMA_INVITE_FROM || !/^[A-Za-z0-9_-]{43,}$/.test(process.env.CLEANMA_INVITE_MAIL_SECRET || '')) {
-      return json(res, 200, {status: 'email_unconfigured'});
-    }
-    let profileId = employee.profile_id;
-    if (!profileId) {
-      try {
-        const created = await supabaseAdmin('/auth/v1/admin/users', {
-          email, email_confirm: true, password: 'Cm!9-' + randomBytes(24).toString('base64url'),
-          app_metadata: {cleanma_employee_id: id, cleanma_company_id: ctx.company},
-        });
-        profileId = created.id;
-      } catch {
-        // A concurrent invite may have finished provisioning the same record.
-        const [current] = await supabaseAdmin(path + '&select=profile_id', undefined, 'GET');
-        profileId = current?.profile_id;
-        if (!profileId) return json(res, 409, {error: 'Could not create the login. Check whether these contact details already have a CleanMa account.'});
-      }
-    }
+    const missing = [];
+    if (!process.env.CLEANMA_INVITE_FROM?.trim()) missing.push('CLEANMA_INVITE_FROM');
+    if (!/^[A-Za-z0-9_-]{43,}$/.test(process.env.CLEANMA_INVITE_MAIL_SECRET || '')) missing.push('CLEANMA_INVITE_MAIL_SECRET');
+    if (missing.length) return json(res, 200, {status: 'email_unconfigured',
+      detail: 'Check Vercel Production: ' + missing.join(', ') + '.'});
+    stage = 'link_cleaner';
+    const profileId = await linkedCleaner(path, employee, ctx.company, id, email);
+    if (!uuid.test(profileId)) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
     const [profile] = await supabaseAdmin('/rest/v1/profiles?select=must_change_password&id=eq.' + profileId +
       '&company_id=eq.' + ctx.company + '&role=eq.cleaner&is_active=eq.true', undefined, 'GET');
-    if (!profile?.must_change_password) return json(res, 200, {status: 'already_active'});
+    if (!profile) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+    if (!profile.must_change_password) return json(res, 200, {status: 'already_active'});
     const account = await supabaseAdmin('/auth/v1/admin/users/' + profileId, undefined, 'GET');
-    if (account.app_metadata?.cleanma_employee_id !== id || account.email?.toLowerCase() !== email) {
+    if (account.app_metadata?.cleanma_employee_id !== id || account.app_metadata?.cleanma_company_id !== ctx.company || account.email?.trim().toLowerCase() !== email) {
       return json(res, 409, {error: 'The linked login uses different details. Contact support before re-inviting this employee.'});
     }
 
+    stage = 'auth_recovery_link';
     const redirectTo = origin + '/auth?mode=recovery&role=cleaner';
     const generated = await supabaseAdmin('/auth/v1/admin/generate_link', {type: 'recovery', email, redirect_to: redirectTo});
     const setupUrl = new URL(generated.action_link);
@@ -125,17 +168,31 @@ export default async function handler(req, res) {
         setupUrl.pathname !== '/auth/v1/verify' || setupUrl.username || setupUrl.password ||
         setupUrl.searchParams.get('type') !== 'recovery' || !setupUrl.searchParams.get('token') ||
         setupUrl.searchParams.get('redirect_to') !== redirectTo) throw new Error('INVALID_CLEANER_SETUP_LINK');
+    stage = 'zoho_smtp';
     const dispatch = await request(env('SUPABASE_URL') + '/functions/v1/cleaner-mail', {
       method: 'POST',
       headers: {'X-CleanMa-Mail-Key': env('CLEANMA_INVITE_MAIL_SECRET'), 'Content-Type': 'application/json'},
       body: JSON.stringify({from: env('CLEANMA_INVITE_FROM'), to: email,
         messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl.href)}),
-    }, ['MAIL_UNCONFIGURED']);
+    }, mailErrors);
     if (dispatch?.message !== 'ACCEPTED_BY_SMTP') throw new Error('MAIL_NOT_ACCEPTED');
+    stage = 'record_sent';
     await supabaseAdmin(path + '&profile_id=eq.' + profileId, {invitation_sent_at: new Date().toISOString()}, 'PATCH');
     return json(res, 200, {status: 'sent'});
   } catch (error) {
-    if (error?.message === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured'});
-    return json(res, 502, {error: 'Invitation could not be delivered. Try again from Employees.'});
+    const code = ['INVALID_CLEANER_SETUP_LINK', 'CLEANER_ACCOUNT_UNAVAILABLE', ...mailErrors].includes(error?.message) ? error.message : 'INVITE_FAILED';
+    console.warn(JSON.stringify({event: 'cleaner_invite_failed', stage, code}));
+    if (code === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured', detail: 'Check the CLEANMA_ZOHO_SMTP_HOST, CLEANMA_ZOHO_SMTP_USER and CLEANMA_ZOHO_SMTP_PASSWORD secrets in Supabase.'});
+    if (stage === 'zoho_smtp' && code === 'UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured', detail: 'CLEANMA_INVITE_MAIL_SECRET must match in Vercel Production and Supabase Edge Function secrets.'});
+    const details = {
+      INVALID_CLEANER_SETUP_LINK: 'Check the Cleaner password reset redirect in Supabase Authentication.',
+      CLEANER_ACCOUNT_UNAVAILABLE: 'Could not link the Cleaner account. Check whether this email is already in use.',
+      MAIL_SMTP_AUTH_FAILED: 'Zoho did not accept the SMTP login. Check the mailbox and app password in Supabase.',
+      MAIL_SMTP_CONNECTION_FAILED: 'Could not connect to Zoho SMTP. Check the Zoho server hostname and port 465.',
+      MAIL_SMTP_REJECTED: 'Zoho rejected this invitation. Check the authorised sender and recipient address.',
+      INVALID_MAIL: 'Check the configured Zoho sender and employee email address.',
+    };
+    return json(res, code === 'CLEANER_ACCOUNT_UNAVAILABLE' ? 409 : 502,
+      {error: details[code] || 'Invitation could not be delivered. Try again from Employees.'});
   }
 }
