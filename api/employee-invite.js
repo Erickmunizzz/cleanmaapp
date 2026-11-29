@@ -1,4 +1,4 @@
-import {createHmac} from 'node:crypto';
+import {randomBytes, randomUUID} from 'node:crypto';
 import {body, env, json, origin, owner, request} from '../server/payments.mjs';
 
 function supabaseAdmin(path, data, method = 'POST') {
@@ -15,22 +15,21 @@ function employeeRecord(company, id) {
 }
 
 // Keep both formats usable for clients that block images or do not render HTML.
-function cleanerInviteMail(email, password) {
+function cleanerInviteMail(setupUrl) {
   const cleanerUrl = origin + '/cleaner.html';
   const logoUrl = origin + '/pwa/icon-192.png';
   const supportEmail = 'contact@cleanmaapp.com';
   const supportUrl = 'mailto:' + supportEmail + '?subject=CleanMa%20Support';
   const heading = 'Your CleanMa Cleaner invitation';
   const welcome = 'Your company has invited you to use the CleanMa Cleaner app.';
-  const passwordNote = 'Choose a new password when you first sign in.';
+  const setupNote = 'Use this one-time link to set your own password. Then sign in with the email address that received this invitation.';
   const installHeading = 'Add CleanMa to your phone’s home screen (optional)';
   const iphone = 'iPhone: Open the link in Safari, tap Share → Add to Home Screen → Add. If offered, turn on Open as Web App.';
   const android = 'Android: Open the link in Chrome, tap ⋮ → Add to Home screen or Install and create shortcut, then follow the prompts.';
   const browserNote = 'You can also keep using CleanMa in your browser. No app store download is needed.';
   const trialNote = 'If your company is on a 14-day CleanMa trial, it belongs to the company’s Owner account. You do not need to start a separate trial or enter any payment details.';
   const text = [
-    'CleanMa', '', heading, '', welcome, '', 'Open CleanMa Cleaner: ' + cleanerUrl,
-    'Sign-in: ' + email, 'Temporary password: ' + password, '', passwordNote,
+    'CleanMa', '', heading, '', welcome, '', setupNote, 'Set my password: ' + setupUrl, '', 'Open CleanMa Cleaner: ' + cleanerUrl,
     '', installHeading + ':', iphone, android, browserNote, '', trialNote,
     '', 'Need help? ' + supportEmail,
   ].join('\n');
@@ -51,14 +50,11 @@ function cleanerInviteMail(email, password) {
             <p style="margin:0 0 16px;font-size:16px">${welcome}</p>
             <table role="presentation" cellspacing="0" cellpadding="0" border="0">
               <tr><td bgcolor="#1d4ed8" style="border-radius:8px">
-                <a href="${cleanerUrl}" style="display:inline-block;padding:12px 18px;color:#ffffff!important;font-size:16px;font-weight:bold;text-decoration:none">Open CleanMa Cleaner</a>
+                <a href="${escape(setupUrl)}" style="display:inline-block;padding:12px 18px;color:#ffffff!important;font-size:16px;font-weight:bold;text-decoration:none">Set my password</a>
               </td></tr>
             </table>
-            <p style="margin:12px 0 16px;font-size:14px">If the button does not open, use <a href="${cleanerUrl}" style="color:#1d4ed8;overflow-wrap:anywhere">${cleanerUrl}</a>.</p>
-            <p style="margin:0 0 16px;font-size:16px"><strong>Sign-in:</strong> ${escape(email)}<br />
-              <strong>Temporary password:</strong> <span style="font-family:monospace;word-break:break-all">${escape(password)}</span><br />
-              ${passwordNote}
-            </p>
+            <p style="margin:12px 0 16px;font-size:15px">${setupNote}</p>
+            <p style="margin:0 0 16px;font-size:14px"><a href="${cleanerUrl}" style="color:#1d4ed8;text-decoration:underline">Open CleanMa Cleaner</a> after setting your password.</p>
             <h2 style="margin:20px 0 8px;font-size:17px">${installHeading}</h2>
             <ul style="margin:0 0 10px;padding-left:20px;font-size:15px">
               <li style="margin-bottom:6px">${iphone}</li>
@@ -96,13 +92,14 @@ export default async function handler(req, res) {
     }
     if (employee.invitation_sent_at) return json(res, 200, {status: 'sent'});
 
-    const password = 'Cm!9-' + createHmac('sha256', env('PAYMENT_TOKEN_ENCRYPTION_KEY'))
-      .update('cleanma-cleaner-invite:v1:' + id + ':' + email).digest('base64url').slice(0, 24);
+    if (!process.env.CLEANMA_INVITE_FROM || !/^[A-Za-z0-9_-]{43,}$/.test(process.env.CLEANMA_INVITE_MAIL_SECRET || '')) {
+      return json(res, 200, {status: 'email_unconfigured'});
+    }
     let profileId = employee.profile_id;
     if (!profileId) {
       try {
         const created = await supabaseAdmin('/auth/v1/admin/users', {
-          email, email_confirm: true, password,
+          email, email_confirm: true, password: 'Cm!9-' + randomBytes(24).toString('base64url'),
           app_metadata: {cleanma_employee_id: id, cleanma_company_id: ctx.company},
         });
         profileId = created.id;
@@ -121,19 +118,24 @@ export default async function handler(req, res) {
       return json(res, 409, {error: 'The linked login uses different details. Contact support before re-inviting this employee.'});
     }
 
-    if (!process.env.RESEND_API_KEY || !process.env.CLEANMA_INVITE_FROM) {
-      return json(res, 200, {status: 'email_unconfigured'});
-    }
-    await request('https://api.resend.com/emails', {
+    const redirectTo = origin + '/auth?mode=recovery&role=cleaner';
+    const generated = await supabaseAdmin('/auth/v1/admin/generate_link', {type: 'recovery', email, redirect_to: redirectTo});
+    const setupUrl = new URL(generated.action_link);
+    if (setupUrl.protocol !== 'https:' || setupUrl.origin !== new URL(env('SUPABASE_URL')).origin ||
+        setupUrl.pathname !== '/auth/v1/verify' || setupUrl.username || setupUrl.password ||
+        setupUrl.searchParams.get('type') !== 'recovery' || !setupUrl.searchParams.get('token') ||
+        setupUrl.searchParams.get('redirect_to') !== redirectTo) throw new Error('INVALID_CLEANER_SETUP_LINK');
+    const dispatch = await request(env('SUPABASE_URL') + '/functions/v1/cleaner-mail', {
       method: 'POST',
-      headers: {Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json',
-        'Idempotency-Key': 'cleanma-invite/' + id + '/' + profileId},
-      body: JSON.stringify({from: process.env.CLEANMA_INVITE_FROM, to: [email],
-        ...cleanerInviteMail(email, password)}),
-    });
+      headers: {'X-CleanMa-Mail-Key': env('CLEANMA_INVITE_MAIL_SECRET'), 'Content-Type': 'application/json'},
+      body: JSON.stringify({from: env('CLEANMA_INVITE_FROM'), to: email,
+        messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl.href)}),
+    }, ['MAIL_UNCONFIGURED']);
+    if (dispatch?.message !== 'ACCEPTED_BY_SMTP') throw new Error('MAIL_NOT_ACCEPTED');
     await supabaseAdmin(path + '&profile_id=eq.' + profileId, {invitation_sent_at: new Date().toISOString()}, 'PATCH');
     return json(res, 200, {status: 'sent'});
-  } catch {
+  } catch (error) {
+    if (error?.message === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured'});
     return json(res, 502, {error: 'Invitation could not be delivered. Try again from Employees.'});
   }
 }

@@ -20,16 +20,21 @@ Owner confirmation is a welcome message for account registration, not proof of p
 
 ## Cleaner invitation shipped by the app
 
-The Owner initiates this invitation in **Staff → Employees**. The app validates the active staff member and workspace, then calls the existing sender configured for the Vercel route `api/employee-invite.js`. In this revision of the route the sender is Resend, which reads the existing server-only `RESEND_API_KEY` and `CLEANMA_INVITE_FROM`. This is separate from Supabase Auth custom SMTP (for example, Zoho). Do not switch providers or change working credentials to install a template. If the current Vercel route reports `email_unconfigured`, its sender is not configured and the invite stays pending. The optional Zoho single-use invite branch is a separate infrastructure release, not part of this visual update.
+The Owner initiates the invitation in **Staff → Employees**. Existing workspace and employee checks still apply. The app gets a one-time recovery link from Supabase Auth and sends it through the `cleaner-mail` Edge Function using Zoho SMTP. The employee clicks **Set my password**, creates their password on the existing Cleaner recovery page, then signs in with the address that received the invite. The email does not contain a password. Token expiry is governed by the existing Supabase Auth settings, not a new fixed 24-hour expiry. A Cleaner can request a new reset link if the invitation has expired. The 14-day trial belongs to the company, not the employee.
 
-In the current invitation flow, the employee opens **Open CleanMa Cleaner**, signs in using the invited email and the temporary password provided by the existing route, and chooses a new password before accessing the workspace. The company owns the 14-day trial; an invited employee does not start a separate trial or pay for a plan. They can use CleanMa in the browser or add the Cleaner portal to their phone home screen. The direct route is [cleanmaapp.com/cleaner.html](https://cleanmaapp.com/cleaner.html).
+### Enable delivery
 
-Merge the app change to `main` and deploy the **cleanmaapp** Vercel project to update newly generated invitations. This invitation is **not** the Supabase “Invite user” template. Already delivered messages will not change.
+1. In **Zoho Mail → Settings → Mail Accounts → Server Configuration Details**, check the mailbox's SMTP server hostname for its plan and data centre. The function uses implicit TLS on port **465**. Confirm the From address is the authenticated mailbox or an alias it is authorised to send as. Use the Zoho application password if required. [Zoho SMTP settings](https://www.zoho.com/mail/help/zoho-smtp.html)
+2. In **Supabase → Edge Functions → Secrets**, add `CLEANMA_ZOHO_SMTP_HOST`, `CLEANMA_ZOHO_SMTP_USER`, `CLEANMA_ZOHO_SMTP_PASSWORD` and `CLEANMA_INVITE_MAIL_SECRET`. Generate the last value privately with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Edge Functions do not inherit the SMTP secret from Supabase Auth. Do not change the global Auth SMTP setup or share passwords in chat.
+3. In **Vercel → cleanmaapp → Settings → Environment Variables → Production**, keep `CLEANMA_INVITE_FROM` set to the Zoho-authorised From, such as `CleanMa <contact@cleanmaapp.com>`. Add the same `CLEANMA_INVITE_MAIL_SECRET` used in Supabase and redeploy the app. No Resend key is needed. No landing deployment is needed.
+4. The Edge Function is `cleaner-mail`; it authenticates only with the independent server-only secret. If deploying into another project, use `supabase functions deploy cleaner-mail --no-verify-jwt`. In **Supabase → Authentication → URL Configuration**, verify the exact recovery redirect `https://cleanmaapp.com/auth?mode=recovery&role=cleaner` is allowed. The app rejects unexpected return URLs rather than sending a broken link.
+
+The invitation is **not** the Supabase “Invite user” template. Previously delivered messages are not changed. This rollout does not modify database schema, auth triggers or add an Owner acceptance notification.
 
 ## Verification
 
 - Test new owner confirmation, both role-specific password resets and Cleaner sign-in by one-time code in an authorised test workspace. Confirm that the button leads back to the correct role and is useful even with images disabled.
-- Test an invitation to an authorised test Cleaner and verify first login, mandatory password change, and both installation instructions. Check provider logs and the inbox; API acceptance is not confirmed delivery.
+- Test an invitation to an authorised test Cleaner and verify the one-time password setup page, sign-in with the new password, and both installation instructions. Check provider logs and the inbox; API acceptance is not confirmed delivery.
 - If Auth itself still reports an error sending confirmation, investigate **Auth Logs** and the existing SMTP setup separately. Editing the HTML alone does not fix a delivery failure.
 
 [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp)

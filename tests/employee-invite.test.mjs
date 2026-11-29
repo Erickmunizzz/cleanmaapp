@@ -2,90 +2,104 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import invite from '../api/employee-invite.js';
 
-test('Cleaner invitation is branded in both formats without changing the legacy invite flow', async t => {
-  const company = '00000000-0000-4000-8000-000000000001';
-  const staff = '00000000-0000-4000-8000-000000000002';
-  const profile = '00000000-0000-4000-8000-000000000003';
-  const cleanerEmail = 'cleaner&qa@example.invalid';
-  const env = {
-    SUPABASE_URL: 'https://database.example.invalid',
-    SUPABASE_ANON_KEY: 'test-anon',
-    SUPABASE_SERVICE_ROLE_KEY: 'test-service',
-    PAYMENT_TOKEN_ENCRYPTION_KEY: 'test-secret',
-    RESEND_API_KEY: 'test-resend',
-    CLEANMA_INVITE_FROM: 'CleanMa <invites@example.invalid>',
-  };
-  const original = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
-  Object.assign(process.env, env);
-  t.after(() => {
-    for (const [key, value] of Object.entries(original)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  });
-  let outbound;
-  let markedSent = false;
-  t.mock.method(globalThis, 'fetch', async (input, options) => {
-    const url = new URL(input);
-    switch (url.origin + url.pathname) {
-      case 'https://database.example.invalid/auth/v1/user':
-        return Response.json({ id: 'owner' });
-      case 'https://database.example.invalid/rest/v1/profiles':
-        if (url.searchParams.get('select') === 'must_change_password') {
-          assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
-          return Response.json([{ must_change_password: true }]);
-        }
-        return Response.json([{ id: 'owner', company_id: company, role: 'owner', is_active: true }]);
-      case 'https://database.example.invalid/rest/v1/staff':
-        assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
-        if (options.method === 'PATCH') {
-          assert(outbound);
-          markedSent = true;
-          return Response.json([]);
-        }
-        return Response.json([{ email: cleanerEmail, profile_id: profile, invitation_sent_at: null }]);
-      case 'https://database.example.invalid/auth/v1/admin/users/' + profile:
-        return Response.json({ email: cleanerEmail, app_metadata: { cleanma_employee_id: staff } });
-      case 'https://api.resend.com/emails':
-        outbound = JSON.parse(options.body);
-        assert.equal(options.headers['Idempotency-Key'], 'cleanma-invite/' + staff + '/' + profile);
-        return Response.json({ id: 'email_test' });
-      default:
-        assert.fail('Unexpected mock URL: ' + url.href);
-    }
-  });
-  const res = { setHeader() {}, end(value) { this.body = JSON.parse(value); } };
-  await invite({
-    method: 'POST',
-    headers: { origin: 'https://cleanmaapp.com', authorization: 'Bearer test-owner' },
-    body: { id: staff },
-  }, res);
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.body, { status: 'sent' });
-  assert.equal(markedSent, true);
-  assert.deepEqual(outbound.to, [cleanerEmail]);
-  assert.equal(outbound.from, env.CLEANMA_INVITE_FROM);
-  assert.equal(outbound.subject, 'Your invitation to CleanMa');
-  assert.match(outbound.text, /Open CleanMa Cleaner: https:\/\/cleanmaapp\.com\/cleaner\.html/);
-  assert.match(outbound.text, /Temporary password: Cm!9-/);
-  assert.match(outbound.text, /Choose a new password when you first sign in/);
-  assert.match(outbound.text, /iPhone: Open the link in Safari[^\n]+Add to Home Screen/);
-  assert.match(outbound.text, /Android: Open the link in Chrome[^\n]+Add to Home screen/);
-  assert.match(outbound.text, /No app store download is needed/);
-  assert.match(outbound.text, /14-day CleanMa trial.+company’s Owner account/);
-  assert.match(outbound.text, /Need help\? contact@cleanmaapp\.com/);
+const origin = 'https://cleanmaapp.com';
+const db = 'https://database.example.invalid';
+const company = '00000000-0000-4000-8000-000000000001';
+const staff = '00000000-0000-4000-8000-000000000002';
+const profile = '00000000-0000-4000-8000-000000000003';
+const email = 'cleaner@example.invalid';
+const redirect = origin + '/auth?mode=recovery&role=cleaner';
+const action = db + '/auth/v1/verify?' + new URLSearchParams({token:'fixture', type:'recovery', redirect_to:redirect});
+const env = {
+  SUPABASE_URL:db, SUPABASE_ANON_KEY:'test-anon', SUPABASE_SERVICE_ROLE_KEY:'test-service',
+  CLEANMA_INVITE_FROM:'CleanMa <contact@cleanmaapp.com>', CLEANMA_INVITE_MAIL_SECRET:'A'.repeat(43),
+};
 
-  assert.match(outbound.html, /<img src="https:\/\/cleanmaapp\.com\/pwa\/icon-192\.png" width="72" height="72" alt="CleanMa"/);
-  assert.match(outbound.html, />CleanMa<\/p>/);
-  assert.match(outbound.html, /href="https:\/\/cleanmaapp\.com\/cleaner\.html"[^>]+>Open CleanMa Cleaner<\/a>/);
-  assert.match(outbound.html, /href="https:\/\/cleanmaapp\.com\/cleaner\.html"[^>]+>https:\/\/cleanmaapp\.com\/cleaner\.html<\/a>/);
-  assert.match(outbound.html, /iPhone:[^<]+Safari[^<]+Add to Home Screen/);
-  assert.match(outbound.html, /Android:[^<]+Chrome[^<]+Add to Home screen/);
-  assert.match(outbound.html, /14-day CleanMa trial.+company’s Owner account/);
-  assert.match(outbound.html, /href="mailto:contact@cleanmaapp\.com\?subject=CleanMa%20Support"[^>]+>Contact Support<\/a>/);
-  assert.match(outbound.html, /cleaner&amp;qa@example\.invalid/);
-  assert.doesNotMatch(outbound.html, /cleaner&qa@example\.invalid/);
-  const plainPassword = outbound.text.match(/Temporary password: ([A-Za-z0-9!_-]+)/)?.[1];
-  assert.ok(plainPassword);
-  assert.ok(outbound.html.includes(plainPassword));
+async function run(t, opts = {}) {
+  const original = {...process.env};
+  for (const [k,v] of Object.entries({...env, ...opts.env})) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  t.after(() => { for (const k of Object.keys({...env,...opts.env})) if (original[k] === undefined) delete process.env[k]; else process.env[k] = original[k]; });
+  let outbound, marked = false, generated = false, provisioned = false;
+  t.mock.method(globalThis,'fetch', async (input, options) => {
+    const url = new URL(input);
+    assert.equal(url.origin, db);
+    if (url.pathname === '/auth/v1/user') return Response.json({id:'owner'});
+    if (url.pathname === '/rest/v1/profiles') {
+      if (url.searchParams.get('select') === 'must_change_password') {
+        assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
+        return Response.json([{must_change_password:!opts.active}]);
+      }
+      return Response.json([{company_id:company,role:'owner',is_active:true}]);
+    }
+    if (url.pathname === '/rest/v1/staff') {
+      assert.equal(url.searchParams.get('company_id'), 'eq.' + company);
+      if(options.method === 'PATCH') {
+        assert(outbound); assert(!opts.mailError);
+        marked = true;
+        return Response.json([]);
+      }
+      return Response.json([{email,profile_id:opts.unlinked ? null : profile,invitation_sent_at:null}]);
+    }
+    if (url.pathname === '/auth/v1/admin/users') {
+      provisioned = true;
+      const body = JSON.parse(options.body);
+      assert.equal(body.email,email);
+      assert.equal(body.app_metadata.cleanma_company_id, company);
+      assert.equal(body.app_metadata.cleanma_employee_id, staff);
+      assert.match(body.password,/^Cm!9-/);
+      return Response.json({id:profile});
+    }
+    if (url.pathname === '/auth/v1/admin/users/' + profile) {
+      return Response.json({email,app_metadata:{cleanma_employee_id:staff}});
+    }
+    if(url.pathname === '/auth/v1/admin/generate_link') {
+      generated = true;
+      assert.equal(options.headers.Authorization,'Bearer test-service');
+      assert.deepEqual(JSON.parse(options.body),{type:'recovery',email,redirect_to:redirect});
+      return Response.json({action_link:opts.setupUrl || action});
+    }
+    if(url.pathname === '/functions/v1/cleaner-mail') {
+      assert.equal(options.headers['X-CleanMa-Mail-Key'], env.CLEANMA_INVITE_MAIL_SECRET);
+      outbound = JSON.parse(options.body);
+      if (opts.mailError) return Response.json({message:opts.mailError},{status:503});
+      return Response.json({message:'ACCEPTED_BY_SMTP'});
+    }
+    assert.fail('Unexpected route: ' + url.pathname);
+  });
+  const res={setHeader(){},end(v){this.body=JSON.parse(v);}};
+  await invite({method:'POST', headers:{origin,authorization:'Bearer valid-owner'}, body:{id:staff}}, res);
+  return {res,outbound,marked,generated,provisioned};
+}
+
+test('Zoho replaces Resend and sends only a one-time password setup link in both branded formats', async t => {
+  const {res,outbound,marked,generated,provisioned}=await run(t,{unlinked:true,env:{RESEND_API_KEY:undefined}});
+  assert.equal(res.statusCode,200); assert.deepEqual(res.body,{status:'sent'});
+  assert(marked && generated && provisioned);
+  assert.equal(outbound.to,email); assert.equal(outbound.from,env.CLEANMA_INVITE_FROM);
+  assert.match(outbound.messageId,/^cleaner-invite-[a-f0-9-]{36}$/);
+  assert.match(outbound.text,/Set my password: https:\/\/database\.example\.invalid\/auth\/v1\/verify/);
+  for(const format of [outbound.html,outbound.text]){
+    assert.doesNotMatch(format,/Temporary password|Cm!9-/);
+    assert.match(format,/14-day CleanMa trial/);
+    assert.match(format,/Add to Home Screen/);
+  }
+  assert.match(outbound.html,/icon-192\.png/);
+  assert.match(outbound.html,/mailto:contact@cleanmaapp\.com\?subject=CleanMa%20Support/);
+  assert.match(outbound.html,/type=recovery&amp;redirect_to=/);
+});
+test('missing server sender or secret does not provision a login or consume a recovery link',async t=>{
+  const {res,marked,generated,provisioned}=await run(t,{unlinked:true,env:{CLEANMA_INVITE_MAIL_SECRET:undefined}});
+  assert.deepEqual(res.body,{status:'email_unconfigured'}); assert.equal(marked||generated||provisioned,false);
+});
+test('an unexpected Auth redirect cannot be emailed',async t=>{
+  const {res,outbound,marked}=await run(t,{setupUrl:action.replace(encodeURIComponent(redirect),encodeURIComponent(origin))});
+  assert.equal(res.statusCode,502); assert.equal(outbound,undefined); assert(!marked);
+});
+test('a provider failure does not record the invitation as sent',async t=>{
+  const {res,marked}=await run(t,{mailError:'MAIL_UNCONFIGURED'});
+  assert.deepEqual(res.body,{status:'email_unconfigured'}); assert(!marked);
+});
+test('an active cleaner account is never sent a new password link',async t=>{
+  const {res,generated,outbound}=await run(t,{active:true});
+  assert.deepEqual(res.body,{status:'already_active'}); assert(!generated); assert.equal(outbound,undefined);
 });

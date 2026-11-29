@@ -1,1 +1,4 @@
 project_id = "eymkowczlmbrfxlxcwdm"
+
+[functions.cleaner-mail]
+verify_jwt = false # The function requires a separate server-only shared key.
