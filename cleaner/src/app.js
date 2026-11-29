@@ -7461,7 +7461,7 @@ function xo() {
               children: [p("div", {
                 className: "sticky top-0 z-10 bg-white border-b border-slate-100 px-4 h-[56px] flex items-center gap-3",
                 children: [f("button", {
-                  onClick: () => i(null),
+                  onClick: () => { live.cancelNfc(); i(null); },
                   "aria-label": "Back to visits",
                   className: "w-9 h-9 rounded-full bg-slate-50 border border-slate-200 grid place-items-center",
                   children: f(Ur, {

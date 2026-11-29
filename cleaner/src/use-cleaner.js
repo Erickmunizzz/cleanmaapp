@@ -18,7 +18,30 @@ export function useCleaner(React){
    return()=>clearTimeout(timer);
  },[accessEnds]);
  async function flush(){if(flushing.current||!navigator.onLine||!identity.current||!access.current.verified||accessExpired())return;flushing.current=true;const user=identity.current;try{while(queue.current.length&&identity.current===user&&access.current.verified&&!accessExpired()){const q=queue.current[0];await checked(db.rpc('cleaner_set_task',{target_job:q.job,task_index:q.index,expected_item:q.expected,desired_done:q.done}));if(identity.current!==user)return;queue.current.shift();setPending(queue.current.length);const cached=offlineStore(user).read();if(cached)offlineStore(user).write(cached.workspace,queue.current)}}catch(e){setError('Pending checklist: '+e.message)}finally{flushing.current=false}}
- async function nfc(jobId,status,method="nfc"){return run(async()=>{if(!navigator.onLine)throw Error('Reconnect before recording attendance.');if(queue.current.length){await flush();if(queue.current.length)throw Error('Sync pending checklist changes first.')}scanner.current=new AbortController();try{setNotice('Hold your phone near the site NFC tag.');const tag=await (method==="qr"?readQr(scanner.current.signal):readTag(scanner.current.signal)),coords=await gps();await checked(db.rpc('cleaner_nfc_attendance',{target_job:jobId,tag,action:status,latitude:coords.latitude,longitude:coords.longitude}));setNotice('Verified attendance saved.')}finally{scanner.current?.abort();scanner.current=null}})}
+ async function nfc(jobId,status,method="nfc"){return run(async()=>{
+  if(!navigator.onLine)throw Error('Reconnect before recording attendance.');
+  if(queue.current.length){await flush();if(queue.current.length)throw Error('Sync pending checklist changes first.')}
+  const scan=new AbortController();
+  const user=identity.current;
+  const sessionGeneration=generation.current;
+  scanner.current=scan;
+  const ensureActiveScan=()=>{
+   if(scan.signal.aborted||identity.current!==user||generation.current!==sessionGeneration)throw Error('Attendance scan cancelled.');
+  };
+  try{
+   setNotice(method==='qr'?'Point your camera at the site QR code.':'Hold your phone near the site NFC tag.');
+   const tag=await (method==='qr'?readQr(scan.signal):readTag(scan.signal));
+   ensureActiveScan();
+   setNotice('Getting location…');
+   const coords=await gps();
+   ensureActiveScan();
+   if(!navigator.onLine)throw Error('Reconnect before recording attendance.');
+   if(queue.current.length)throw Error('Sync pending checklist changes first.');
+   await checked(db.rpc('cleaner_nfc_attendance',{target_job:jobId,tag,action:status,latitude:coords.latitude,longitude:coords.longitude}));
+   setNotice('Verified attendance saved.');
+  }catch(error){setNotice('');throw error;}
+  finally{scan.abort();if(scanner.current===scan)scanner.current=null;}
+ })}
  function discardPending(){queue.current=[];setPending(0);if(identity.current)offlineStore(identity.current).clear();void refresh()}
 
  React.useEffect(()=>{let active=true;withTimeout(db.auth.getSession()).then(({data})=>{if(!active)return;identity.current=data.session?.user.id||null;setSession(data.session);if(!data.session)setLoading(false)}).catch(()=>{if(active){setError('Unable to restore your session. Please try again.');setLoading(false)}});const {data}=db.auth.onAuthStateChange((event,s)=>{if(event==='TOKEN_REFRESHED'||(s&&identity.current===s.user.id)){setSession(s);return;}generation.current++;if(!s&&identity.current){try{offlineStore(identity.current).clear()}catch{}}identity.current=s?.user.id||null;access.current={verified:false,ends:Infinity};setAccessEnds(Infinity);queue.current=[];setPending(0);setNotifications([]);setSession(s);setWorkspace(null);setMustChangePassword(false);setMessages([]);setPhotos([]);setAbsences([]);setError('');if(!s)setLoading(false)});return()=>{active=false;generation.current++;data.subscription.unsubscribe();};},[]);

@@ -30,7 +30,7 @@ vi.mock("../../cleaner/src/use-cleaner.js", () => ({
       messages: [], notifications: [], photos: [], absences: [], pending: 0,
       today: "2026-11-12", hoursToday: "1.0", hoursWeek: "1.0", hoursMonth: "1.0", visitsWeek: 1,
       greeting: "Good morning", loading: false, error: "", notice: "", busy: false,
-      attendance, nfc, toggle: () => setTaskDone(true),
+      attendance, nfc, cancelNfc: vi.fn(), toggle: () => setTaskDone(true),
     };
   },
 }));

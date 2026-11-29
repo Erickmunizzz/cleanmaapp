@@ -12,12 +12,24 @@ export async function preparePhoto(file) {
  } finally {URL.revokeObjectURL(url);}
 }
 export async function readTag(signal) {
- if(!window.isSecureContext||!('NDEFReader' in window))throw Error('NFC is not supported in this browser. Use GPS check-in instead.');
- const reader=new window.NDEFReader();await reader.scan({signal});
+ if(!window.isSecureContext)throw Error('NFC needs a secure connection. Open https://cleanmaapp.com/cleaner.html directly or use GPS.');
+ if(window.top!==window)throw Error('Open https://cleanmaapp.com/cleaner.html directly to use NFC, or use GPS here.');
+ if(!('NDEFReader' in window))throw Error('NFC is not supported in this browser. Use GPS instead.');
+ if(signal.aborted)throw Error('NFC scan cancelled.');
+ const reader=new window.NDEFReader();
+ await reader.scan({signal});
+ if(signal.aborted)throw Error('NFC scan cancelled.');
  return new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>reject(Error('No NFC tag detected. Try again or use GPS.')),20000);
-  const done=(fn,value)=>{clearTimeout(timer);fn(value)};
-  signal.addEventListener('abort',()=>done(reject,Error('NFC scan cancelled.')),{once:true});
+  const done=(fn,value)=>{
+   clearTimeout(timer);
+   signal.removeEventListener('abort',onAbort);
+   reader.onreading=null;
+   reader.onreadingerror=null;
+   fn(value);
+  };
+  const onAbort=()=>done(reject,Error('NFC scan cancelled.'));
+  const timer=setTimeout(()=>done(reject,Error('No NFC tag detected. Try again or use GPS.')),20000);
+  signal.addEventListener('abort',onAbort,{once:true});
   reader.onreadingerror=()=>done(reject,Error('Unable to read tag. Hold your phone closer.'));
   reader.onreading=e=>{const record=e.message.records.find(r=>r.recordType==='text'||r.recordType==='url');if(record)done(resolve,new TextDecoder(record.encoding||'utf-8').decode(record.data).trim());else done(reject,Error('This tag has no supported site code.'));};
  });
