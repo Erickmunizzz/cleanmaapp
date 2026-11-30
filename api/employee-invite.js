@@ -1,4 +1,4 @@
-import {randomBytes, randomUUID} from 'node:crypto';
+import {createHash, createHmac, randomBytes, randomUUID} from 'node:crypto';
 import {body, env, json, origin, owner, request} from '../server/payments.mjs';
 
 function supabaseAdmin(path, data, method = 'POST', prefer = 'return=representation') {
@@ -8,6 +8,21 @@ function supabaseAdmin(path, data, method = 'POST', prefer = 'return=representat
     headers: {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: prefer},
     body: data === undefined ? undefined : JSON.stringify(data),
   });
+}
+
+function activationToken(secret, seed) {
+  return createHmac('sha256', Buffer.from(secret,'base64url')).update('cleanma:cleaner-first-access:v1:').update(seed).digest('base64url');
+}
+function activationHash(token) { return createHash('sha256').update(token).digest('hex'); }
+async function activationRpc(name, data) {
+  const key = env('SUPABASE_SERVICE_ROLE_KEY');
+  const response = await fetch(env('SUPABASE_URL') + '/rest/v1/rpc/cleaner_activation_' + name, {
+    method:'POST', redirect:'error', signal:AbortSignal.timeout(12000),
+    headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    body:JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error('ACTIVATION_RPC_FAILED');
+  return response.status === 204 ? null : response.json();
 }
 
 function employeeRecord(company, id) {
@@ -98,7 +113,7 @@ function cleanerInviteMail(setupUrl) {
   const supportUrl = 'mailto:' + supportEmail + '?subject=CleanMa%20Support';
   const heading = 'Your CleanMa Cleaner invitation';
   const welcome = 'Your company has invited you to use the CleanMa Cleaner app.';
-  const setupNote = 'Use this one-time link to set your own password. Then sign in with the email address that received this invitation.';
+  const setupNote = 'Use this private link to set your first password. It does not expire, but stops working after you set your password or your manager revokes the invitation. Do not share this link.';
   const installHeading = 'Add CleanMa to your phone’s home screen (optional)';
   const iphone = 'iPhone: Open the link in Safari, tap Share → Add to Home Screen → Add. If offered, turn on Open as Web App.';
   const android = 'Android: Open the link in Chrome, tap ⋮ → Add to Home screen or Install and create shortcut, then follow the prompts.';
@@ -156,8 +171,8 @@ export default async function handler(req, res) {
   catch { return json(res, 403, {error: 'An active owner account is required.'}); }
   let stage = 'read_employee';
   try {
-    const {id} = await body(req);
-    if (typeof id !== 'string' || !uuid.test(id)) {
+    const {id, action = 'send', resend = false} = await body(req);
+    if (typeof id !== 'string' || !uuid.test(id) || !['send','revoke'].includes(action) || typeof resend !== 'boolean') {
       return json(res, 400, {error: 'Invalid employee.'});
     }
     const path = employeeRecord(ctx.company, id);
@@ -167,7 +182,10 @@ export default async function handler(req, res) {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json(res, 400, {error: 'Add a valid employee email address.'});
     }
-    if (employee.invitation_sent_at) return json(res, 200, {status: 'sent'});
+    if (action === 'revoke') {
+      const revoked = await activationRpc('revoke',{p_staff:id,p_company:ctx.company});
+      return json(res, 200, {status: revoked ? 'revoked' : 'no_pending_invite'});
+    }
 
     const missing = [];
     const from = process.env.CLEANMA_INVITE_FROM?.trim();
@@ -188,22 +206,26 @@ export default async function handler(req, res) {
       return json(res, 409, {error: 'The linked login uses different details. Contact support before re-inviting this employee.'});
     }
 
-    stage = 'auth_recovery_link';
-    const redirectTo = origin + '/auth?mode=recovery&role=cleaner';
-    const generated = await supabaseAdmin('/auth/v1/admin/generate_link', {type: 'recovery', email, redirect_to: redirectTo});
-    const setupUrl = new URL(generated.action_link);
-    if (setupUrl.protocol !== 'https:' || setupUrl.origin !== new URL(env('SUPABASE_URL')).origin ||
-        setupUrl.pathname !== '/auth/v1/verify' || setupUrl.username || setupUrl.password ||
-        setupUrl.searchParams.get('type') !== 'recovery' || !setupUrl.searchParams.get('token') ||
-        setupUrl.searchParams.get('redirect_to') !== redirectTo) throw new Error('INVALID_CLEANER_SETUP_LINK');
+    stage = 'issue_activation';
+    const seed = randomUUID();
+    const invite = await activationRpc('issue', {
+      p_staff:id, p_company:ctx.company, p_profile:profileId, p_email:email,
+      p_seed:seed, p_hash:activationHash(activationToken(mailSecret,seed)), p_resend:resend,
+    });
+    if (invite?.status === 'already_sent') return json(res, 200, {status:'sent'});
+    if (invite?.status === 'busy') return json(res, 409, {error:'Please wait one minute before sending another invitation.'});
+    if (invite?.status !== 'ready' || !uuid.test(invite.seed || '')) throw new Error('CLEANER_ACCOUNT_UNAVAILABLE');
+    const token = activationToken(mailSecret,invite.seed);
+    if (activationHash(token) !== invite.hash) return json(res,409,{error:'Use Revoke invitation, then send a new link. This invitation was created before the mail key changed.'});
+    const setupUrl = origin + '/cleaner/activate#token=' + token;
     stage = 'zoho_smtp';
     await dispatchCleanerMail(mailSecret, {from, to: email,
-      messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl.href)});
+      messageId: 'cleaner-invite-' + randomUUID(), ...cleanerInviteMail(setupUrl)});
     stage = 'record_sent';
-    await supabaseAdmin(path + '&profile_id=eq.' + profileId, {invitation_sent_at: new Date().toISOString()}, 'PATCH');
+    await activationRpc('record',{p_staff:id,p_hash:invite.hash});
     return json(res, 200, {status: 'sent'});
   } catch (error) {
-    const code = ['INVALID_CLEANER_SETUP_LINK', 'CLEANER_ACCOUNT_UNAVAILABLE', ...mailErrors].includes(error?.message) ? error.message : 'INVITE_FAILED';
+    const code = ['CLEANER_ACCOUNT_UNAVAILABLE', ...mailErrors].includes(error?.message) ? error.message : 'INVITE_FAILED';
     console.warn(JSON.stringify({event: 'cleaner_invite_failed', stage, code, traceId: error?.traceId}));
     if (code === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured', detail: 'Check the CLEANMA_ZOHO_SMTP_HOST, CLEANMA_ZOHO_SMTP_USER and CLEANMA_ZOHO_SMTP_PASSWORD secrets in Supabase.'});
     if (code === 'MAIL_SMTP_HOST_INVALID') return json(res, 200, {status: 'email_unconfigured',
@@ -212,7 +234,6 @@ export default async function handler(req, res) {
     if (code === 'MAIL_GATEWAY_UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured',
       detail: 'Supabase rejected the request before Cleaner mail authentication. Check that cleaner-mail has Verify JWT off and SUPABASE_ANON_KEY belongs to the same project.'});
     const details = {
-      INVALID_CLEANER_SETUP_LINK: 'Check the Cleaner password reset redirect in Supabase Authentication.',
       CLEANER_ACCOUNT_UNAVAILABLE: 'Could not link the Cleaner account. Check whether this email is already in use.',
       MAIL_SMTP_AUTH_FAILED: 'Zoho did not accept the SMTP login. Check the mailbox and app password in Supabase.',
       MAIL_SMTP_CONNECTION_FAILED: 'Could not connect to Zoho SMTP. Check the Zoho server hostname and port 465.',

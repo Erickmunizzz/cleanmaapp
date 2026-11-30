@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { inviteEmployee } from "@/lib/employee-invite";
 
 type Employee = Tables<"staff">;
-type Detail = { employee: Employee; kind: "keys" | "schedule" | "qr" | "archive" };
+type Detail = { employee: Employee; kind: "keys" | "schedule" | "qr" | "archive" | "revokeInvite" };
 type Props = {
   companyId: string;
   rows: Employee[];
@@ -54,11 +54,20 @@ export function EmployeeTable({ companyId, rows, jobs, onEdit, onDelete, refresh
     onError: (error: Error) => toast.error(error.message),
   });
   const sendInvite = useMutation({
-    mutationFn: (employee: Employee) => inviteEmployee(employee.id),
+    mutationFn: (employee: Employee) => inviteEmployee(employee.id, "send", true),
     onSuccess: async (result) => {
       if (result.status === "sent") toast.success("Employee invitation emailed.");
       else if (result.status === "email_unconfigured") toast.info("Invitation pending. " + (result.detail ?? "Check the Zoho SMTP configuration."));
       else if (result.status === "already_active") toast.info("This Cleaner already has an active account.");
+      await refresh();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const revokeInvite = useMutation({
+    mutationFn: (employee: Employee) => inviteEmployee(employee.id, "revoke"),
+    onSuccess: async (result) => {
+      toast.info(result.status === "revoked" ? "Cleaner invitation revoked." : "No pending CleanMa activation link to revoke.");
+      setDetail(null);
       await refresh();
     },
     onError: (error: Error) => toast.error(error.message),
@@ -94,9 +103,12 @@ export function EmployeeTable({ companyId, rows, jobs, onEdit, onDelete, refresh
               {employee.is_active && employee.profile_id
                 ? <Link to="/admin/employees" search={{ q: "", tab: "notifications", employee: employee.id }} className={iconClass} title="Message" aria-label={`Message ${employee.name}`}><MessageCircle className="size-4" /></Link>
                 : <button type="button" className={iconClass} disabled title="An active linked cleaner account is required" aria-label="Message unavailable"><MessageCircle className="size-4" /></button>}
-              {employee.is_active && employee.email && !employee.invitation_sent_at &&
-                <button type="button" className={iconClass} disabled={sendInvite.isPending} title="Send invitation"
+              {employee.is_active && employee.email &&
+                <button type="button" className={iconClass} disabled={sendInvite.isPending} title={employee.invitation_sent_at ? "Resend Cleaner invitation" : "Send Cleaner invitation"}
                   aria-label={`Invite ${employee.name}`} onClick={() => sendInvite.mutate(employee)}><Mail className="size-4" /></button>}
+              {employee.profile_id && <button type="button" className={iconClass}
+                title="Revoke pending Cleaner invitation" aria-label={`Revoke invitation for ${employee.name}`}
+                onClick={() => setDetail({ employee, kind: "revokeInvite" })}><Lock className="size-4" /></button>}
               <button type="button" className={iconClass} title="Schedule" aria-label={`Schedule for ${employee.name}`} onClick={() => setDetail({ employee, kind: "schedule" })}><CalendarDays className="size-4" /></button>
               <button type="button" className={iconClass} title="Employee QR code" aria-label={`QR code for ${employee.name}`} onClick={() => setDetail({ employee, kind: "qr" })}><QrCode className="size-4" /></button>
               <button type="button" className={iconClass} title={employee.is_active ? "Archive" : "Restore"} aria-label={`${employee.is_active ? "Archive" : "Restore"} ${employee.name}`} onClick={() => setDetail({ employee, kind: "archive" })}>{employee.is_active ? <Lock className="size-4" /> : <Unlock className="size-4" />}</button>
@@ -111,14 +123,15 @@ export function EmployeeTable({ companyId, rows, jobs, onEdit, onDelete, refresh
         <Button variant="outline" size="sm" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</Button>
       </footer>}
     </div>
-    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open && !archive.isPending) setDetail(null); }}>
+    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open && !archive.isPending && !revokeInvite.isPending) setDetail(null); }}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>{detail?.employee.name}</DialogTitle><DialogDescription>
-          {detail?.kind === "keys" ? "Assigned keys" : detail?.kind === "schedule" ? "Assigned jobs" : detail?.kind === "qr" ? "Scan to open this employee in the protected directory." : "Confirm employee status change."}
+          {detail?.kind === "keys" ? "Assigned keys" : detail?.kind === "schedule" ? "Assigned jobs" : detail?.kind === "qr" ? "Scan to open this employee in the protected directory." : detail?.kind === "revokeInvite" ? "This invalidates the pending CleanMa link. It does not change an active account’s password." : "Confirm employee status change."}
         </DialogDescription></DialogHeader>
         {detail?.kind === "keys" && (keys.isPending ? <p>Loading keys…</p> : keys.error ? <p role="alert">{keys.error.message}</p> : keys.data.length ? <ul className="space-y-2">{keys.data.map(key => <li key={key.id}>{key.key_code} · {key.status.replaceAll("_", " ")}</li>)}</ul> : <p>No assigned keys.</p>)}
         {detail?.kind === "schedule" && (schedule.length ? <ul className="space-y-2">{schedule.map(job => <li key={job.id} className="rounded-lg border p-3"><strong>{job.title}</strong><p className="text-sm">{formatDate.format(new Date(job.scheduled_date))} · {job.status.replaceAll("_", " ")}</p></li>)}</ul> : <p>No assigned jobs.</p>)}
         {qrUrl && <div className="mx-auto rounded-lg bg-white p-4"><QRCodeSVG value={qrUrl.toString()} title={`Directory link for ${detail?.employee.name}`} /></div>}
+        {detail?.kind === "revokeInvite" && <Button variant="destructive" disabled={revokeInvite.isPending} onClick={() => revokeInvite.mutate(detail.employee)}>Revoke invitation</Button>}
         {detail?.kind === "archive" && <Button disabled={archive.isPending} onClick={() => archive.mutate(detail.employee)}>{detail.employee.is_active ? "Archive employee" : "Restore employee"}</Button>}
       </DialogContent>
     </Dialog>

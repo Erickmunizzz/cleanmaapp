@@ -27,6 +27,7 @@ import { Route as AdminJobsRouteImport } from './routes/admin.jobs'
 import { Route as AdminLoginRouteImport } from './routes/admin.login'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminStorageRouteImport } from './routes/admin.storage'
+import { Route as CleanerActivateRouteImport } from './routes/cleaner.activate'
 import { Route as CleanerLoginRouteImport } from './routes/cleaner.login'
 import { Route as PaymentsDemoLinkIdRouteImport } from './routes/payments.demo.$linkId'
 
@@ -120,6 +121,11 @@ const AdminStorageRoute = AdminStorageRouteImport.update({
   path: '/storage',
   getParentRoute: () => AdminRoute,
 } as any)
+const CleanerActivateRoute = CleanerActivateRouteImport.update({
+  id: '/activate',
+  path: '/activate',
+  getParentRoute: () => CleanerRoute,
+} as any)
 const CleanerLoginRoute = CleanerLoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -149,6 +155,7 @@ export interface FileRoutesByFullPath {
   '/admin/login': typeof AdminLoginRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/storage': typeof AdminStorageRoute
+  '/cleaner/activate': typeof CleanerActivateRoute
   '/cleaner/login': typeof CleanerLoginRoute
   '/admin/': typeof AdminIndexRoute
   '/payments/demo/$linkId': typeof PaymentsDemoLinkIdRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/admin/login': typeof AdminLoginRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/storage': typeof AdminStorageRoute
+  '/cleaner/activate': typeof CleanerActivateRoute
   '/cleaner/login': typeof CleanerLoginRoute
   '/admin': typeof AdminIndexRoute
   '/payments/demo/$linkId': typeof PaymentsDemoLinkIdRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/admin/login': typeof AdminLoginRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/storage': typeof AdminStorageRoute
+  '/cleaner/activate': typeof CleanerActivateRoute
   '/cleaner/login': typeof CleanerLoginRoute
   '/admin/': typeof AdminIndexRoute
   '/payments/demo/$linkId': typeof PaymentsDemoLinkIdRoute
@@ -217,6 +226,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/settings'
     | '/admin/storage'
+    | '/cleaner/activate'
     | '/cleaner/login'
     | '/admin/'
     | '/payments/demo/$linkId'
@@ -238,6 +248,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/settings'
     | '/admin/storage'
+    | '/cleaner/activate'
     | '/cleaner/login'
     | '/admin'
     | '/payments/demo/$linkId'
@@ -260,6 +271,7 @@ export interface FileRouteTypes {
     | '/admin/login'
     | '/admin/settings'
     | '/admin/storage'
+    | '/cleaner/activate'
     | '/cleaner/login'
     | '/admin/'
     | '/payments/demo/$linkId'
@@ -406,6 +418,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminStorageRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/cleaner/activate': {
+      id: '/cleaner/activate'
+      path: '/activate'
+      fullPath: '/cleaner/activate'
+      preLoaderRoute: typeof CleanerActivateRouteImport
+      parentRoute: typeof CleanerRoute
+    }
     '/cleaner/login': {
       id: '/cleaner/login'
       path: '/login'
@@ -450,10 +469,12 @@ const AdminRouteChildren: AdminRouteChildren = {
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
 interface CleanerRouteChildren {
+  CleanerActivateRoute: typeof CleanerActivateRoute
   CleanerLoginRoute: typeof CleanerLoginRoute
 }
 
 const CleanerRouteChildren: CleanerRouteChildren = {
+  CleanerActivateRoute: CleanerActivateRoute,
   CleanerLoginRoute: CleanerLoginRoute,
 }
 

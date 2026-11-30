@@ -8,7 +8,9 @@ export const Route = createFileRoute("/cleaner")({
 });
 
 function CleanerLayout() {
-  const login = useRouterState({ select: state => state.location.pathname }) === "/cleaner/login";
+  const pathname = useRouterState({ select: state => state.location.pathname });
+  if (pathname === "/cleaner/activate") return <Outlet />;
+  const login = pathname === "/cleaner/login";
   return <>
     {login ? <Outlet /> : <EmployeeWorkspace />}
     <InstallGuide portal="cleaner" />

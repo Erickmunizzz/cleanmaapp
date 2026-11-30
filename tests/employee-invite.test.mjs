@@ -8,8 +8,6 @@ const company = '00000000-0000-4000-8000-000000000001';
 const staff = '00000000-0000-4000-8000-000000000002';
 const profile = '00000000-0000-4000-8000-000000000003';
 const email = 'cleaner@example.invalid';
-const redirect = origin + '/auth?mode=recovery&role=cleaner';
-const action = db + '/auth/v1/verify?' + new URLSearchParams({token:'fixture', type:'recovery', redirect_to:redirect});
 const env = {
   SUPABASE_URL:db, SUPABASE_ANON_KEY:'test-anon', SUPABASE_SERVICE_ROLE_KEY:'test-service',
   CLEANMA_INVITE_FROM:'CleanMa <contact@cleanmaapp.com>', CLEANMA_INVITE_MAIL_SECRET:'A'.repeat(43),
@@ -60,7 +58,7 @@ async function run(t, opts = {}) {
         marked = true;
         return Response.json([]);
       }
-      return Response.json([{name:'Test Cleaner',email,profile_id:staffBinding,invitation_sent_at:null}]);
+      return Response.json([{name:'Test Cleaner',email,profile_id:staffBinding,invitation_sent_at:opts.legacy ? '2026-11-29T00:00:00Z' : null}]);
     }
     if (url.pathname === '/auth/v1/admin/users') {
       provisioned = true;
@@ -77,11 +75,24 @@ async function run(t, opts = {}) {
     if (url.pathname === '/auth/v1/admin/users/' + profile) {
       return Response.json({email,app_metadata:{cleanma_employee_id:staff,cleanma_company_id:company}});
     }
-    if(url.pathname === '/auth/v1/admin/generate_link') {
+    if(url.pathname === '/rest/v1/rpc/cleaner_activation_issue') {
       generated = true;
       assert.equal(options.headers.Authorization,'Bearer test-service');
-      assert.deepEqual(JSON.parse(options.body),{type:'recovery',email,redirect_to:redirect});
-      return Response.json({action_link:opts.setupUrl || action});
+      const args=JSON.parse(options.body);
+      assert.equal(args.p_staff,staff);
+      assert.equal(args.p_company,company);
+      assert.equal(args.p_email,email);
+      if(opts.legacy) assert.equal(args.p_resend,true);
+      return Response.json({status:'ready',seed:opts.badIssuance ? 'bad' : args.p_seed,hash:args.p_hash});
+    }
+    if(url.pathname === '/rest/v1/rpc/cleaner_activation_record') {
+      assert(outbound && !opts.mailError);
+      marked = true;
+      return new Response(null,{status:204});
+    }
+    if(url.pathname === '/rest/v1/rpc/cleaner_activation_revoke') {
+      assert.deepEqual(JSON.parse(options.body),{p_staff:staff,p_company:company});
+      return Response.json(true);
     }
     if(url.pathname === '/functions/v1/cleaner-mail') {
       assert.equal(options.headers['X-CleanMa-Mail-Key'], env.CLEANMA_INVITE_MAIL_SECRET);
@@ -96,18 +107,18 @@ async function run(t, opts = {}) {
     assert.fail('Unexpected route: ' + url.pathname);
   });
   const res={setHeader(){},end(v){this.body=JSON.parse(v);}};
-  await invite({method:'POST', headers:{origin,authorization:'Bearer valid-owner'}, body:{id:staff}}, res);
+  await invite({method:'POST', headers:{origin,authorization:'Bearer valid-owner'}, body:{id:staff,resend:!!opts.legacy,action:opts.revoke?'revoke':'send'}}, res);
   return {res,outbound,marked,generated,provisioned,staffBinding,profileCreated};
 }
 
-test('Zoho replaces Resend and sends only a one-time password setup link in both branded formats', async t => {
+test('Zoho replaces Resend and sends only a non-expiring CleanMa activation link in both branded formats', async t => {
   const {res,outbound,marked,generated,provisioned,staffBinding}=await run(t,{unlinked:true,env:{RESEND_API_KEY:undefined}});
   assert.equal(res.statusCode,200); assert.deepEqual(res.body,{status:'sent'});
   assert(marked && generated && provisioned);
   assert.equal(staffBinding,staff);
   assert.equal(outbound.to,email); assert.equal(outbound.from,env.CLEANMA_INVITE_FROM);
   assert.match(outbound.messageId,/^cleaner-invite-[a-f0-9-]{36}$/);
-  assert.match(outbound.text,/Set my password: https:\/\/database\.example\.invalid\/auth\/v1\/verify/);
+  assert.match(outbound.text,/Set my password: https:\/\/cleanmaapp\.com\/cleaner\/activate#token=[A-Za-z0-9_-]{43}/);
   for(const format of [outbound.html,outbound.text]){
     assert.doesNotMatch(format,/Temporary password|Cm!9-/);
     assert.match(format,/14-day CleanMa trial/);
@@ -115,15 +126,15 @@ test('Zoho replaces Resend and sends only a one-time password setup link in both
   }
   assert.match(outbound.html,/icon-192\.png/);
   assert.match(outbound.html,/mailto:contact@cleanmaapp\.com\?subject=CleanMa%20Support/);
-  assert.match(outbound.html,/type=recovery&amp;redirect_to=/);
+  assert.doesNotMatch(outbound.html,/auth\/v1\/verify|type=recovery/);
 });
 test('missing server sender or secret does not provision a login or consume a recovery link',async t=>{
   const {res,marked,generated,provisioned}=await run(t,{unlinked:true,env:{CLEANMA_INVITE_MAIL_SECRET:undefined}});
   assert.equal(res.body.status,'email_unconfigured'); assert.equal(marked||generated||provisioned,false);
 });
-test('an unexpected Auth redirect cannot be emailed',async t=>{
-  const {res,outbound,marked}=await run(t,{setupUrl:action.replace(encodeURIComponent(redirect),encodeURIComponent(origin))});
-  assert.equal(res.statusCode,502); assert.equal(outbound,undefined); assert(!marked);
+test('invalid server issuance cannot be emailed',async t=>{
+  const {res,outbound,marked}=await run(t,{badIssuance:true});
+  assert.equal(res.statusCode,409); assert.equal(outbound,undefined); assert(!marked);
 });
 test('a provider failure does not record the invitation as sent',async t=>{
   const {res,marked}=await run(t,{mailError:'MAIL_UNCONFIGURED'});
@@ -179,4 +190,17 @@ test('points invalid SMTP host to its existing configuration field', async t => 
   assert.equal(res.body.status,'email_unconfigured');
   assert.match(res.body.detail,/CLEANMA_ZOHO_SMTP_HOST/);
   assert.equal(marked,false);
+});
+
+test('a legacy sent but unactivated row gets its new link without another employee', async t => {
+  const {res,outbound,provisioned}=await run(t,{legacy:true});
+  assert.equal(res.body.status,'sent');
+  assert.match(outbound.text,/cleaner\/activate#token=/);
+  assert(!provisioned);
+});
+test('owner can revoke a pending custom invite without sending an email', async t => {
+  const {res,outbound,generated}=await run(t,{revoke:true});
+  assert.equal(res.body.status,'revoked');
+  assert.equal(outbound,undefined);
+  assert(!generated);
 });
