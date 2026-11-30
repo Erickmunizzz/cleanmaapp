@@ -90,7 +90,7 @@ async function run(t, opts = {}) {
       assert.equal(options.redirect, 'error');
       outbound = JSON.parse(options.body);
       if (opts.gatewayError) return new Response('Unauthorised',{status:401});
-      if (opts.mailError) return Response.json({message:opts.mailError},{status:opts.mailStatus ?? 503});
+      if (opts.mailError) return Response.json({message:opts.mailError,diagnostic:opts.diagnostic},{status:opts.mailStatus ?? 503});
       return Response.json({message:'ACCEPTED_BY_SMTP'});
     }
     assert.fail('Unexpected route: ' + url.pathname);
@@ -158,4 +158,25 @@ test('a gateway 401 is distinguished from a bridge secret mismatch even without 
 test('whitespace from pasting the bridge secret is not sent as part of the key', async t => {
   const {res,marked}=await run(t,{env:{CLEANMA_INVITE_MAIL_SECRET:' ' + env.CLEANMA_INVITE_MAIL_SECRET + '\n'}});
   assert.deepEqual(res.body,{status:'sent'}); assert(marked);
+});
+
+test('returns and logs only the safe SMTP trace reference', async t => {
+  const traceId = 'ea54f1b5-2e75-4bbc-af9e-b1a051af5db6';
+  const warn = t.mock.method(console, 'warn', () => {});
+  const {res,marked} = await run(t,{mailError:'MAIL_SMTP_CONNECTION_FAILED',mailStatus:502,
+    diagnostic:{traceId,systemCode:'ENOTFOUND',raw:'private-fixture'}});
+  assert.equal(res.statusCode,502);
+  assert.equal(marked,false);
+  assert.match(res.body.error,new RegExp(traceId));
+  assert.doesNotMatch(res.body.error,/private-fixture|ENOTFOUND/);
+  assert.deepEqual(JSON.parse(warn.mock.calls[0].arguments[0]),
+    {event:'cleaner_invite_failed',stage:'zoho_smtp',code:'MAIL_SMTP_CONNECTION_FAILED',traceId});
+});
+
+test('points invalid SMTP host to its existing configuration field', async t => {
+  const {res,marked}=await run(t,{mailError:'MAIL_SMTP_HOST_INVALID',mailStatus:503});
+  assert.equal(res.statusCode,200);
+  assert.equal(res.body.status,'email_unconfigured');
+  assert.match(res.body.detail,/CLEANMA_ZOHO_SMTP_HOST/);
+  assert.equal(marked,false);
 });

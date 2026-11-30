@@ -1,12 +1,13 @@
 // @ts-types="npm:@types/nodemailer@8.0.2"
 import nodemailer from "npm:nodemailer@10.6.1";
 import { timingSafeEqual } from "node:crypto";
+import { smtpDiagnostic, zohoHost } from "./smtp-diagnostics.ts";
 
 const encoder = new TextEncoder();
 const mailbox = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const fields = ["from", "to", "messageId", "subject", "text", "html"] as const;
-const result = (status: number, message: string) =>
-  Response.json({ message }, { status, headers: { "Cache-Control": "no-store" } });
+const result = (status: number, message: string, diagnostic?: object) =>
+  Response.json({ message, ...(diagnostic ? { diagnostic } : {}) }, { status, headers: { "Cache-Control": "no-store" } });
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return result(405, "METHOD_NOT_ALLOWED");
@@ -17,10 +18,15 @@ Deno.serve(async (req) => {
     return result(401, "MAIL_BRIDGE_UNAUTHORIZED");
   }
 
-  const host = Deno.env.get("CLEANMA_ZOHO_SMTP_HOST");
-  const user = Deno.env.get("CLEANMA_ZOHO_SMTP_USER");
+  const hostValue = Deno.env.get("CLEANMA_ZOHO_SMTP_HOST");
+  const host = zohoHost(hostValue);
+  const user = Deno.env.get("CLEANMA_ZOHO_SMTP_USER")?.trim();
   const pass = Deno.env.get("CLEANMA_ZOHO_SMTP_PASSWORD");
-  if (!host || !user || !pass) return result(503, "MAIL_UNCONFIGURED");
+  if (!hostValue?.trim() || !user || !pass) return result(503, "MAIL_UNCONFIGURED");
+  if (!host) {
+    console.warn(JSON.stringify({ event: "cleaner_mail_config_invalid", field: "CLEANMA_ZOHO_SMTP_HOST" }));
+    return result(503, "MAIL_SMTP_HOST_INVALID");
+  }
   let mail: Record<(typeof fields)[number], string>;
   try {
     const raw = await req.text();
@@ -38,33 +44,34 @@ Deno.serve(async (req) => {
     !/^cleaner-(invite|accepted)-[a-f0-9-]{36}$/.test(mail.messageId)) {
     return result(400, "INVALID_MAIL");
   }
-  const transport = nodemailer.createTransport({
-    host, port: 465, secure: true, auth: { user, pass },
-    connectionTimeout: 4000, greetingTimeout: 4000, socketTimeout: 6000,
-    tls: { minVersion: "TLSv1.2", servername: host, rejectUnauthorized: true },
-    disableFileAccess: true, disableUrlAccess: true,
-  });
+  const route = { host, port: 465, security: "IMPLICIT_TLS" };
+  const started = performance.now();
+  const traceId = crypto.randomUUID();
+  const fail = (error: unknown) => {
+    const { category, ...details } = smtpDiagnostic(error);
+    const diagnostic = { traceId, ...route, ...details, elapsedMs: Math.round(performance.now() - started) };
+    console.warn(JSON.stringify({ event: "cleaner_mail_smtp_failed", category, ...diagnostic }));
+    return result(502, category, diagnostic);
+  };
+  let transport: ReturnType<typeof nodemailer.createTransport> | undefined;
   try {
+    transport = nodemailer.createTransport({
+      host, port: route.port, secure: true, auth: { user, pass },
+      dnsTimeout: 3500, connectionTimeout: 4000, greetingTimeout: 4000, socketTimeout: 6000,
+      tls: { minVersion: "TLSv1.2", servername: host, rejectUnauthorized: true },
+      logger: false, debug: false, disableFileAccess: true, disableUrlAccess: true,
+    });
     const info = await transport.sendMail({
       from: { name: from?.[1]?.trim() || "", address },
       to: { name: "", address: mail.to },
       subject: mail.subject, text: mail.text, html: mail.html,
       messageId: `<${mail.messageId}@cleanmaapp.com>`,
     });
-    if (info.accepted.length !== 1 || info.rejected.length) return result(502, "MAIL_SMTP_REJECTED");
+    if (info.accepted.length !== 1 || info.rejected.length) return fail({ code: "EENVELOPE", command: "RCPT TO" });
     return result(200, "ACCEPTED_BY_SMTP");
   } catch (error) {
-    const smtp = error as { code?: string; responseCode?: number };
-    const code = smtp?.code;
-    const status = smtp?.responseCode;
-    const failure = code === "EAUTH" || status === 535 ? "MAIL_SMTP_AUTH_FAILED"
-      : code === "EENVELOPE" || typeof status === "number" && status >= 500 ? "MAIL_SMTP_REJECTED"
-      : ["ECONNECTION", "ESOCKET", "ETIMEDOUT", "EDNS", "ETLS"].includes(code ?? "") ? "MAIL_SMTP_CONNECTION_FAILED"
-      : "MAIL_DELIVERY_FAILED";
-    // Do not log errors containing SMTP payload, addresses or credentials.
-    console.warn(failure);
-    return result(502, failure);
+    return fail(error);
   } finally {
-    transport.close();
+    transport?.close();
   }
 });

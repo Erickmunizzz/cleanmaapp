@@ -16,7 +16,7 @@ function employeeRecord(company, id) {
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const mailErrors = ['MAIL_UNCONFIGURED', 'MAIL_BRIDGE_UNAUTHORIZED', 'MAIL_GATEWAY_UNAUTHORIZED', 'MAIL_SMTP_AUTH_FAILED',
-  'MAIL_SMTP_CONNECTION_FAILED', 'MAIL_SMTP_REJECTED', 'MAIL_DELIVERY_FAILED', 'INVALID_MAIL'];
+  'MAIL_SMTP_CONNECTION_FAILED', 'MAIL_SMTP_HOST_INVALID', 'MAIL_SMTP_REJECTED', 'MAIL_DELIVERY_FAILED', 'INVALID_MAIL'];
 
 async function dispatchCleanerMail(secret, message) {
   const response = await fetch(env('SUPABASE_URL') + '/functions/v1/cleaner-mail', {
@@ -35,7 +35,12 @@ async function dispatchCleanerMail(secret, message) {
     const bridgeRejected = ['UNAUTHORIZED', 'MAIL_BRIDGE_UNAUTHORIZED'].includes(result?.message);
     throw new Error(bridgeRejected ? 'MAIL_BRIDGE_UNAUTHORIZED' : 'MAIL_GATEWAY_UNAUTHORIZED');
   }
-  if (!response.ok) throw new Error(mailErrors.includes(result?.message) ? result.message : 'MAIL_DELIVERY_FAILED');
+  if (!response.ok) {
+    const error = new Error(mailErrors.includes(result?.message) ? result.message : 'MAIL_DELIVERY_FAILED');
+    const traceId = result?.diagnostic?.traceId;
+    if (typeof traceId === 'string' && uuid.test(traceId)) error.traceId = traceId;
+    throw error;
+  }
   if (result?.message !== 'ACCEPTED_BY_SMTP') throw new Error('MAIL_DELIVERY_FAILED');
 }
 
@@ -199,8 +204,10 @@ export default async function handler(req, res) {
     return json(res, 200, {status: 'sent'});
   } catch (error) {
     const code = ['INVALID_CLEANER_SETUP_LINK', 'CLEANER_ACCOUNT_UNAVAILABLE', ...mailErrors].includes(error?.message) ? error.message : 'INVITE_FAILED';
-    console.warn(JSON.stringify({event: 'cleaner_invite_failed', stage, code}));
+    console.warn(JSON.stringify({event: 'cleaner_invite_failed', stage, code, traceId: error?.traceId}));
     if (code === 'MAIL_UNCONFIGURED') return json(res, 200, {status: 'email_unconfigured', detail: 'Check the CLEANMA_ZOHO_SMTP_HOST, CLEANMA_ZOHO_SMTP_USER and CLEANMA_ZOHO_SMTP_PASSWORD secrets in Supabase.'});
+    if (code === 'MAIL_SMTP_HOST_INVALID') return json(res, 200, {status: 'email_unconfigured',
+      detail: 'Set CLEANMA_ZOHO_SMTP_HOST to the exact Zoho SMTP hostname, without a URL or port.'});
     if (stage === 'zoho_smtp' && code === 'MAIL_BRIDGE_UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured', detail: 'CLEANMA_INVITE_MAIL_SECRET must match in Vercel Production and Supabase Edge Function secrets.'});
     if (code === 'MAIL_GATEWAY_UNAUTHORIZED') return json(res, 200, {status: 'email_unconfigured',
       detail: 'Supabase rejected the request before Cleaner mail authentication. Check that cleaner-mail has Verify JWT off and SUPABASE_ANON_KEY belongs to the same project.'});
@@ -213,6 +220,7 @@ export default async function handler(req, res) {
       INVALID_MAIL: 'Check the configured Zoho sender and employee email address.',
     };
     return json(res, code === 'CLEANER_ACCOUNT_UNAVAILABLE' ? 409 : 502,
-      {error: details[code] || 'Invitation could not be delivered. Try again from Employees.'});
+      {error: (details[code] || 'Invitation could not be delivered. Try again from Employees.') +
+        (error?.traceId ? ' Reference: ' + error.traceId : '')});
   }
 }
