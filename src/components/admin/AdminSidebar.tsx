@@ -45,7 +45,7 @@ export function AdminSidebar({ open, onNavigate }: { open: boolean; onNavigate: 
 
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
         {adminNav.map((g) => (
-          <div key={t(g.group)}>
+          <div key={g.group}>
             <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
               {g.group}
             </div>

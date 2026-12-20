@@ -82,7 +82,7 @@ function Inbox({ userId }: { userId: string }) {
         <div className="max-h-[55dvh] overflow-y-auto">{list.data?.rows.map(item => <button key={item.id} type="button" disabled={pending !== null} onClick={() => { if (!item.is_read) void markRead(item.id); }} className={`block w-full border-b border-border px-4 py-3 text-left hover:bg-accent disabled:opacity-60 ${item.is_read ? "" : "bg-primary-soft"}`}>
           <div className="text-sm font-semibold">{!item.is_read && <span className="mr-2 text-primary" aria-label={t("Unread")}>●</span>}{item.title}</div>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">{item.message}</p>
-          <time dateTime={item.created_at} className="mt-2 block text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString("en-GB")}</time>
+          <time dateTime={item.created_at} className="mt-2 block text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString(locale)}</time>
         </button>)}{!list.data?.rows.length && <p className="p-6 text-center text-sm text-muted-foreground">{t("No notifications yet.")}</p>}</div>
         <footer className="flex justify-between p-3"><Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t("Previous")}</Button><Button variant="ghost" size="sm" disabled={(page + 1) * size >= (list.data?.total ?? 0)} onClick={() => setPage(value => value + 1)}>{t("Next")}</Button></footer>
       </>}
