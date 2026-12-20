@@ -1,6 +1,8 @@
 import {authTimeout} from '@/lib/auth-timeout';
 import {roleDestination} from '@/lib/role-destination';
 import {ownerLanding,ownerSignupKey,ownerSignupParameters} from '@/lib/owner-signup';
+import { OwnerLocalePicker, useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateOwnerAuth } from "@/lib/owner-auth-messages";
 import { CleanerLocalePicker, useCleanerLocale } from "@/funcionario/CleanerLocale";
 import { PasswordRecoveryLink } from '@/components/auth/PasswordRecovery';
 import {AuthLegalFooter} from '@/components/legal/LegalDocuments';
@@ -11,9 +13,11 @@ const input = "h-10 w-full rounded-xl border border-border bg-card px-3 text-[13
 
 export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
   const cleaner = useCleanerLocale();
+  const owner = useOwnerLocale();
+  const locale = role === "cleaner" ? cleaner.locale : owner.locale;
   const t = (text: string) => role === "cleaner"
     ? (text === "Email ou senha incorretos" && cleaner.locale.startsWith("en-") ? "Incorrect email or password." : cleaner.t(text))
-    : text;
+    : translateOwnerAuth(owner.locale, text);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [remember,setRemember]=useState(true);
@@ -50,15 +54,15 @@ export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <form lang={role === "cleaner" ? cleaner.locale : undefined} onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <form lang={locale} onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-3">
-          <img src="/cleanma-logo.png" alt="CleanMa logo" className="h-8 w-12 shrink-0 rounded object-contain" />
-          <div className="text-[17px] font-bold tracking-tight">{mode === "signin" ? (role==='owner'?"Owner sign in":t("Cleaner sign in")) : t("Create account")}</div>
+          <img src="/cleanma-logo.png" alt={role === "owner" ? t("CleanMa logo") : "CleanMa logo"} className="h-8 w-12 shrink-0 rounded object-contain" />
+          <div className="text-[17px] font-bold tracking-tight">{mode === "signin" ? t(role === "owner" ? "Owner sign in" : "Cleaner sign in") : t("Create account")}</div>
         </div>
-        {role === "cleaner" && <CleanerLocalePicker />}
+        {role === "cleaner" ? <CleanerLocalePicker /> : <OwnerLocalePicker />}
         {error&&<p role="alert" className="text-sm text-destructive">{t(error)}</p>}
-        <input className={input} type="email" required placeholder={t("Email")} value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input className={input} type="password" required minLength={6} placeholder={t("Password")} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input className={input} type="email" required placeholder={t("Email")} aria-label={role === "owner" ? t("Email") : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className={input} type="password" required minLength={6} placeholder={t("Password")} aria-label={role === "owner" ? t("Password") : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{t("Remember me")}</label>
         <button disabled={busy} className="h-10 w-full rounded-xl bg-primary text-[13.5px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
           {busy ? t("Please wait…") : mode === "signin" ? t("Sign in") : t("Create account")}
@@ -67,7 +71,7 @@ export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
         {(role==='owner'||(typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('invite')))&&<button type="button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="w-full text-[12.5px] text-muted-foreground hover:text-foreground">
           {mode === "signin" ? t("No account yet? Create one") : t("Already have an account? Sign in")}
         </button>}
-        <AuthLegalFooter />
+        <div lang="en-GB"><AuthLegalFooter /></div>
       </form>
     </div>
   );

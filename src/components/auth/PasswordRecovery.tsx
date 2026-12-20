@@ -1,3 +1,5 @@
+import { OwnerLocalePicker, OwnerLocaleProvider, useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateOwnerAuth } from "@/lib/owner-auth-messages";
 import { CleanerLocalePicker, CleanerLocaleProvider, useCleanerLocale } from "@/funcionario/CleanerLocale";
 import { useState, type FormEvent } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -9,16 +11,19 @@ const button = 'h-10 w-full rounded-xl bg-primary text-sm font-semibold text-pri
 
 export function PasswordRecoveryLink({ role }: { role: RecoveryRole }) {
   const { t } = useCleanerLocale();
-  return <a className="block text-center text-[12.5px] text-muted-foreground underline hover:text-foreground" href={recoveryPath(role)}>{role === "cleaner" ? t("Forgot your password?") : "Forgot your password?"}</a>;
+  const { locale } = useOwnerLocale();
+  return <a className="block text-center text-[12.5px] text-muted-foreground underline hover:text-foreground" href={recoveryPath(role)}>{role === "cleaner" ? t("Forgot your password?") : translateOwnerAuth(locale, "Forgot your password?")}</a>;
 }
 
 export function PasswordRecoveryPage({ role }: { role: RecoveryRole }) {
-  return role === 'cleaner' ? <CleanerLocaleProvider><PasswordRecoveryForm role={role} /></CleanerLocaleProvider> : <PasswordRecoveryForm role={role} />;
+  return role === 'cleaner' ? <CleanerLocaleProvider><PasswordRecoveryForm role={role} /></CleanerLocaleProvider> : <OwnerLocaleProvider><PasswordRecoveryForm role={role} /></OwnerLocaleProvider>;
 }
 
 function PasswordRecoveryForm({ role }: { role: RecoveryRole }) {
-  const { t: cleanerText, locale } = useCleanerLocale();
-  const t = (text: string) => role === 'cleaner' ? cleanerText(text) : text;
+  const cleaner = useCleanerLocale();
+  const owner = useOwnerLocale();
+  const locale = role === "cleaner" ? cleaner.locale : owner.locale;
+  const t = (text: string) => role === "cleaner" ? cleaner.t(text) : translateOwnerAuth(locale, text);
   const verification = usePasswordRecoveryState();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -68,11 +73,11 @@ function PasswordRecoveryForm({ role }: { role: RecoveryRole }) {
     } finally { setBusy(false); }
   }
 
-  return <main lang={role === "cleaner" ? locale : undefined} className="flex min-h-screen items-center justify-center bg-background p-4">
+  return <main lang={locale} className="flex min-h-screen items-center justify-center bg-background p-4">
     <section className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 shadow-card" aria-labelledby="recovery-title">
-      <img src="/cleanma-logo.png" alt="CleanMa logo" className="h-8 w-12 rounded object-contain" />
+      <img src="/cleanma-logo.png" alt={role === "owner" ? t("CleanMa logo") : "CleanMa logo"} className="h-8 w-12 rounded object-contain" />
       <h1 id="recovery-title" className="text-lg font-bold">{ready ? t('Set a new password') : t('Reset your password')}</h1>
-      {role === "cleaner" && <CleanerLocalePicker />}
+      {role === "cleaner" ? <CleanerLocalePicker /> : <OwnerLocalePicker />}
       {checking && <p className="text-sm text-muted-foreground" role="status">{t("Checking the reset link…")}</p>}
       {verification.status === 'invalid' && <p className="text-sm text-destructive" role="alert">{t("This link is invalid or has expired. Request a new link below.")}</p>}
       {saved && <p className="text-sm" role="status">{t("Password updated. Sign in with your new password.")}</p>}
