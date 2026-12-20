@@ -64,6 +64,7 @@ export const adminNav: AdminNavGroup[] = [
       { id: "keys", label: "Keys", icon: KeyRound },
       { id: "storage", label: "Materials & Replenishment", icon: Package },
       { id: "structure", label: "Company Structure", icon: Building2 },
+      { id: "branches", label: "Branches & Teams", icon: Building2 },
     ],
   },
   {

@@ -14,7 +14,10 @@ export const Route = createFileRoute("/admin")({
 
 function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const login=useRouterState({select:s=>s.location.pathname})==='/admin/login';
+  const path=useRouterState({select:s=>s.location.pathname});
+  // This route uses its own restricted guest workspace and RPCs, never the Owner layout.
+  if(path.replace(/\/$/,'')==='/admin/branch-manager')return <Outlet/>;
+  const login=path==='/admin/login';
   if(login)return <><Outlet/><InstallGuide portal="owner" /></>;
   return (<>
     <RoleGate role="owner"><div className="flex min-h-screen overflow-x-clip bg-background text-foreground">
