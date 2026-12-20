@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
+import { CleanerLocalePicker, useCleanerLocale } from "@/funcionario/CleanerLocale";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/cleaner/activate")({
@@ -12,6 +13,7 @@ export const Route = createFileRoute("/cleaner/activate")({
 });
 
 function CleanerActivation() {
+  const { locale, t } = useCleanerLocale();
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,27 +63,28 @@ function CleanerActivation() {
     }
   }
 
-  return <main className="grid min-h-screen place-items-center bg-background px-4">
+  return <main lang={locale} className="grid min-h-screen place-items-center bg-background px-4">
     <section className="w-full max-w-md space-y-4 rounded-xl border bg-card p-6 text-card-foreground">
       <img src="/pwa/icon-192.png" width={48} height={48} alt="CleanMa" />
-      <h1 className="text-2xl font-bold">Set your Cleaner password</h1>
-      {!ready && <p>Opening your invitation…</p>}
-      {ready && !token && !done && <p>Open the original invitation email, or ask your manager for a new link.</p>}
+      <h1 className="text-2xl font-bold">{t("Set your Cleaner password")}</h1>
+      <CleanerLocalePicker />
+      {!ready && <p>{t("Opening your invitation…")}</p>}
+      {ready && !token && !done && <p>{t("Open the original invitation email, or ask your manager for a new link.")}</p>}
       {token && !done && <form method="post" onSubmit={submit} className="space-y-4">
         <label className="block space-y-1">
-          <span>New password (at least 10 characters)</span>
+          <span>{t("New password (at least 10 characters)")}</span>
           <input className="block w-full rounded-md border bg-background p-2" type="password" name="password" autoComplete="new-password" minLength={10} maxLength={72} required />
         </label>
         <label className="block space-y-1">
-          <span>Confirm password</span>
+          <span>{t("Confirm password")}</span>
           <input className="block w-full rounded-md border bg-background p-2" type="password" name="confirmation" autoComplete="new-password" minLength={10} maxLength={72} required />
         </label>
         <button type="submit" disabled={busy} className="rounded-md bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60">
-          {busy ? "Saving…" : "Set my password"}
+          {busy ? t("Saving…") : t("Set my password")}
         </button>
       </form>}
-      {message && <p role="status">{message}</p>}
-      <a href="/cleaner/login" className="text-sm underline">Go to Cleaner sign-in</a>
+      {message && <p role="status">{t(message)}</p>}
+      <a href="/cleaner/login" className="text-sm underline">{t("Go to Cleaner sign-in")}</a>
     </section>
   </main>;
 }
