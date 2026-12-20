@@ -1,3 +1,4 @@
+import { useFinanceText } from "./OwnerFinanceLocale";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -26,9 +27,11 @@ function useFinanceRealtime(companyId: string) {
   }, [companyId, client]);
 }
 function Pagination({ page, count, setPage }: { page: number; count: number; setPage: (page: number) => void }) {
-  return <footer className="flex items-center justify-between p-3 text-sm"><span>{count} records</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><Button variant="outline" disabled={(page + 1) * 25 >= count} onClick={() => setPage(page + 1)}>Next</Button></div></footer>;
+  const t = useFinanceText();
+  return <footer className="flex items-center justify-between p-3 text-sm"><span>{t("{count} records", {count})}</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>{t("Previous")}</Button><Button variant="outline" disabled={(page + 1) * 25 >= count} onClick={() => setPage(page + 1)}>{t("Next")}</Button></div></footer>;
 }
 export function InvoicesPage() {
+  const t = useFinanceText();
   const { data: owner } = useSuspenseQuery(ownerContextOptions);
   const { data: records } = useSuspenseQuery(adminRecordsOptions);
   const client = useQueryClient();
@@ -59,7 +62,7 @@ export function InvoicesPage() {
       const result = await supabase.from("invoices").insert({ company_id: owner.companyId, customer_id: String(form.get("customer")), invoice_number: number, amount, status: String(form.get("status")), due_date: String(form.get("due")) });
       if (result.error) throw new Error(result.error.message);
       void client.invalidateQueries({ queryKey: ["finance", owner.companyId] });
-      setPage(0); setOpen(false); toast.success("Invoice created");
+      setPage(0); setOpen(false); toast.success(t("Invoice created"));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Invoice could not be saved."); }
     finally { setSaving(false); }
   }
@@ -69,26 +72,26 @@ export function InvoicesPage() {
       const result = await supabase.from("invoices").update({ status: next }).eq("id", id).eq("company_id", owner.companyId).select("id").single();
       if (result.error) throw new Error(result.error.message);
       await client.invalidateQueries({ queryKey: ["finance", owner.companyId] });
-      toast.success("Invoice updated");
+      toast.success(t("Invoice updated"));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Invoice could not be updated."); }
     finally { setSaving(false); }
   }
   return <section className="space-y-6">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-[28px] font-bold">Invoicing</h1><Button onClick={() => { setError(""); setOpen(true); }} className="rounded-xl"><Plus />Create Invoice</Button></header>
-    <label className="flex items-center gap-3 text-sm">Status<select className={input} value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}><option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-    <p className="text-sm text-muted-foreground">Amounts in GBP. Status changes record your workflow; they do not send invoices or collect payments.</p>
-    {error && !open && <p role="alert" className="text-destructive">{error}</p>}
-    {invoices.isPending ? <p>Loading invoices…</p> : invoices.error ? <p role="alert" className="text-destructive">{invoices.error.message}</p> : <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-surface-2"><tr>{["Invoice", "Customer", "Amount", "Due date", "Status"].map(label => <th key={label} className="p-4">{label}</th>)}</tr></thead><tbody>{invoices.data.rows.map(row => <tr key={row.id} className="border-t border-border"><td className="p-4 font-semibold">{row.invoice_number}{row.auto_issue_date && <span className="block text-xs font-normal text-muted-foreground">Automatic · {row.auto_issue_date}</span>}</td><td className="p-4">{records.clients.find(c => c.id === row.customer_id)?.name ?? "Customer unavailable"}</td><td className="p-4">{money(row.amount)}</td><td className="p-4">{row.due_date}</td><td className="p-4"><select aria-label={`Status for ${row.invoice_number}`} className={input} value={row.status} disabled={saving} onChange={event => void updateStatus(row.id, event.target.value)}>{statuses.map(value => <option key={value}>{value}</option>)}</select></td></tr>)}</tbody></table>
-      {!invoices.data.rows.length && <p className="p-8 text-center text-muted-foreground">No invoices found.</p>}<Pagination page={page} count={invoices.data.count} setPage={setPage} />
+    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-[28px] font-bold">{t("Invoicing")}</h1><Button onClick={() => { setError(""); setOpen(true); }} className="rounded-xl"><Plus />{t("Create Invoice")}</Button></header>
+    <label className="flex items-center gap-3 text-sm">{t("Status")}<select className={input} value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}><option value="">{t("All statuses")}</option>{statuses.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>
+    <p className="text-sm text-muted-foreground">{t("Amounts in GBP. Status changes record your workflow; they do not send invoices or collect payments.")}</p>
+    {error && !open && <p role="alert" className="text-destructive">{t(error)}</p>}
+    {invoices.isPending ? <p>{t("Loading invoices…")}</p> : invoices.error ? <p role="alert" className="text-destructive">{invoices.error.message}</p> : <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-surface-2"><tr>{["Invoice", "Customer", "Amount", "Due date", "Status"].map(label => <th key={label} className="p-4">{t(label)}</th>)}</tr></thead><tbody>{invoices.data.rows.map(row => <tr key={row.id} className="border-t border-border"><td className="p-4 font-semibold">{row.invoice_number}{row.auto_issue_date && <span className="block text-xs font-normal text-muted-foreground">{t("Automatic · {date}", {date:row.auto_issue_date})}</span>}</td><td className="p-4">{records.clients.find(c => c.id === row.customer_id)?.name ?? t("Customer unavailable")}</td><td className="p-4">{money(row.amount)}</td><td className="p-4">{row.due_date}</td><td className="p-4"><select aria-label={t("Status for {invoice}", {invoice:row.invoice_number})} className={input} value={row.status} disabled={saving} onChange={event => void updateStatus(row.id, event.target.value)}>{statuses.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></td></tr>)}</tbody></table>
+      {!invoices.data.rows.length && <p className="p-8 text-center text-muted-foreground">{t("No invoices found.")}</p>}<Pagination page={page} count={invoices.data.count} setPage={setPage} />
     </div>}
-    <Dialog open={open} onOpenChange={value => { if (!saving) setOpen(value); }}><DialogContent><DialogHeader><DialogTitle>Create Invoice</DialogTitle><DialogDescription>Create an invoice for a customer in your company.</DialogDescription></DialogHeader><form onSubmit={event => void create(event)} className="grid gap-4">
-      <label className="grid gap-1 text-sm">Customer<select className={input} name="customer" required defaultValue=""><option value="" disabled>Select customer</option>{records.clients.filter(c => !c.is_archived).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      <label className="grid gap-1 text-sm">Invoice number<input className={input} name="number" required maxLength={80} /></label>
-      <label className="grid gap-1 text-sm">Amount (GBP)<input className={input} name="amount" type="number" required min="0" step="0.01" max="9999999999.99" /></label>
-      <label className="grid gap-1 text-sm">Due date<input className={input} name="due" type="date" required /></label>
-      <label className="grid gap-1 text-sm">Status<select className={input} name="status">{statuses.map(value => <option key={value}>{value}</option>)}</select></label>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}<Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save Invoice"}</Button>
+    <Dialog open={open} onOpenChange={value => { if (!saving) setOpen(value); }}><DialogContent><DialogHeader><DialogTitle>{t("Create Invoice")}</DialogTitle><DialogDescription>{t("Create an invoice for a customer in your company.")}</DialogDescription></DialogHeader><form onSubmit={event => void create(event)} className="grid gap-4">
+      <label className="grid gap-1 text-sm">{t("Customer")}<select className={input} name="customer" required defaultValue=""><option value="" disabled>{t("Select customer")}</option>{records.clients.filter(c => !c.is_archived).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label className="grid gap-1 text-sm">{t("Invoice number")}<input className={input} name="number" required maxLength={80} /></label>
+      <label className="grid gap-1 text-sm">{t("Amount (GBP)")}<input className={input} name="amount" type="number" required min="0" step="0.01" max="9999999999.99" /></label>
+      <label className="grid gap-1 text-sm">{t("Due date")}<input className={input} name="due" type="date" required /></label>
+      <label className="grid gap-1 text-sm">{t("Status")}<select className={input} name="status">{statuses.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></label>
+      {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}<Button type="submit" disabled={saving}>{t(saving ? "Saving…" : "Save Invoice")}</Button>
     </form></DialogContent></Dialog>
   </section>;
 }

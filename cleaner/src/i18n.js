@@ -1391,9 +1391,13 @@ export function displayCleanerDay(day) {
 
 // Copy only: the existing installation component owns its prompt and lifecycle.
 export function cleanerInstallCopy(selectedMarket = market) {
-  const locale = cleanerLocaleForMarket(selectedMarket);
-  if (locale.startsWith("en-")) return undefined;
-  const text = source => translateCleaner(source, {}, selectedMarket);
+  return installCopyForLocale(cleanerLocaleForMarket(selectedMarket));
+}
+
+export function installCopyForLocale(locale) {
+  const language = locale.split("-")[0];
+  if (!Object.hasOwn(columns, language)) return undefined;
+  const text = source => translateCleaner(source, {}, baseMarket[language]);
   return JSON.stringify({
     locale,
     title: text("Install CleanMa"),

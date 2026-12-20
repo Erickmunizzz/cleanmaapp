@@ -6,3 +6,4 @@ export function readCleanerMarket(): CleanerMarket;
 export function translateCleaner(source: string, values?: Readonly<Partial<Record<string, string | number>>>, market?: CleanerMarket): string;
 export function cleanerLocaleForMarket(market: CleanerMarket, languages?: readonly string[]): string;
 export function cleanerInstallCopy(market?: CleanerMarket): string | undefined;
+export function installCopyForLocale(locale: string): string | undefined;

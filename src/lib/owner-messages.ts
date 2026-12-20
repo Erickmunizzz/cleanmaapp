@@ -162,7 +162,9 @@ const messages = [["Language and region","Idioma y región","Lingua e regione","
   ["No completed jobs yet.","Todavía no hay trabajos completados.","Nessun intervento completato.","Aucune intervention terminée pour le moment.","Noch keine abgeschlossenen Aufträge.","Brak zakończonych zleceń.","Ingen afsluttede opgaver endnu.","Nog geen voltooide opdrachten."],
   ["No jobs recorded.","No hay trabajos registrados.","Nessun intervento registrato.","Aucune intervention enregistrée.","Keine Aufträge erfasst.","Brak zarejestrowanych zleceń.","Ingen opgaver registreret.","Geen opdrachten geregistreerd."],
   ["Cancelled","Cancelado","Annullato","Annulé","Storniert","Anulowane","Aflyst","Geannuleerd"],
-  ["Skipped","Omitido","Saltato","Ignoré","Übersprungen","Pominięte","Sprunget over","Overgeslagen"]] as const;
+  ["Skipped","Omitido","Saltato","Ignoré","Übersprungen","Pominięte","Sprunget over","Overgeslagen"],
+  ["Send Message","Enviar mensaje","Invia messaggio","Envoyer un message","Nachricht senden","Wyślij wiadomość","Send besked","Bericht versturen"],
+] as const;
 const columns = { es: 1, it: 2, fr: 3, de: 4, pl: 5, da: 6, nl: 7 } as const;
 
 export type OwnerMessage = (typeof messages)[number][0];

@@ -14,6 +14,6 @@ export function pwaHead(portal: "owner" | "cleaner") {
   };
 }
 
-export function InstallGuide({ portal }: { portal: "owner" | "cleaner" }) {
-  return createElement("cleanma-install", { "data-portal": portal });
+export function InstallGuide({ portal, copy }: { portal: "owner" | "cleaner"; copy?: string | undefined }) {
+  return createElement("cleanma-install", { "data-portal": portal, "data-install-copy": copy });
 }

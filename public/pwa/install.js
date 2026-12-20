@@ -38,7 +38,7 @@
     }
 
     refreshCopy() {
-      if (this.dataset.portal !== "cleaner" || !this.defaultApple) return;
+      if (!["cleaner", "owner"].includes(this.dataset.portal) || !this.defaultApple) return;
       let copy;
       try { copy = JSON.parse(this.dataset.installCopy || "null"); } catch {}
       const root = this.shadowRoot;
