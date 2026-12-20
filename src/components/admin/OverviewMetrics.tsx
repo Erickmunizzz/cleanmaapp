@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ const cards = [
 ] as const;
 
 export function OverviewMetrics({ companyId }: { companyId: string }) {
+  const { t, locale } = useOwnerLocale();
   const queryClient = useQueryClient();
   const metrics = useQuery({
     queryKey: ["overview-metrics", companyId],
@@ -36,11 +38,11 @@ export function OverviewMetrics({ companyId }: { companyId: string }) {
 
   return (
     <>
-      {metrics.isPending && <p role="status" className="col-span-full text-sm text-muted-foreground">Loading operation metrics…</p>}
+      {metrics.isPending && <p lang={locale} role="status" className="col-span-full text-sm text-muted-foreground">{t("Loading operation metrics…")}</p>}
       {metrics.isError && (
-        <div role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-danger">
-          Could not refresh operation metrics.
-          <Button variant="outline" size="sm" onClick={() => void metrics.refetch()}>Try again</Button>
+        <div lang={locale} role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-danger">
+          {t("Could not refresh operation metrics.")}
+          <Button variant="outline" size="sm" onClick={() => void metrics.refetch()}>{t("Try again")}</Button>
         </div>
       )}
       {cards.map(({ title, key, icon: Icon, labels, detail }) => {
@@ -49,12 +51,12 @@ export function OverviewMetrics({ companyId }: { companyId: string }) {
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><Icon className="size-5" /></div>
             <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </div>
-          <h2 className="whitespace-nowrap text-sm font-semibold leading-5">{title}</h2>
-          <p className="mb-4 mt-1 text-xs leading-relaxed text-muted-foreground">{detail}</p>
+          <h2 className="text-sm font-semibold leading-5">{t(title)}</h2>
+          <p className="mb-4 mt-1 text-xs leading-relaxed text-muted-foreground">{t(detail)}</p>
           <dl className="space-y-2 text-[12.5px]">
             {labels.map((label, index) => (
               <div key={label} className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">{label}</dt>
+                <dt className="text-muted-foreground">{t(label)}</dt>
                 <dd className="font-semibold tabular-nums">{metrics.isError ? "—" : metrics.data?.[key][index] ?? "—"}</dd>
               </div>
             ))}

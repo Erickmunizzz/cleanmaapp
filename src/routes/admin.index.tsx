@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -51,9 +52,6 @@ const toneIcon: Record<Tone, string> = {
 const toneDot: Record<Tone, string> = { success: "bg-success", warning: "bg-warning", danger: "bg-danger" };
 const ToneIcon = { success: CircleCheck, warning: TriangleAlert, danger: TriangleAlert };
 const card = "rounded-2xl border border-border bg-card shadow-[var(--shadow-card)]";
-const fmt = (value: string | null) => value
-  ? new Date(value).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-  : "—";
 const statusOf = (job: Job) => job.status.toLowerCase().replaceAll("-", "_");
 const startOfDay = (date: Date) => {
   const start = new Date(date);
@@ -111,6 +109,10 @@ function downloadJobs(jobs: Job[]) {
 }
 
 function Overview() {
+  const { t, locale } = useOwnerLocale();
+  const fmt = (value: string | null) => value
+    ? new Date(value).toLocaleString(locale, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "—";
   const queryClient = useQueryClient();
   const ownerQuery = useQuery(ownerContextOptions);
   const companyId = ownerQuery.data?.companyId;
@@ -141,15 +143,15 @@ function Overview() {
   }, [companyId, queryClient]);
 
   if (ownerQuery.isLoading || overviewQuery.isLoading) {
-    return <div className="text-[13px] text-muted-foreground">Loading operations overview…</div>;
+    return <div lang={locale} className="text-[13px] text-muted-foreground">{t("Loading operations overview…")}</div>;
   }
   if (ownerQuery.isError || overviewQuery.isError) {
     const error = ownerQuery.error ?? overviewQuery.error;
-    return <div role="alert" className="space-y-4"><h1 className="text-[28px] font-bold">Operations Overview</h1><p className="text-sm text-danger">Couldn't load operations overview: {error?.message ?? "Workspace unavailable."}</p><Button onClick={() => { void ownerQuery.refetch(); void overviewQuery.refetch(); }}>Try again</Button></div>;
+    return <div lang={locale} role="alert" className="space-y-4"><h1 className="text-[28px] font-bold">{t("Operations Overview")}</h1><p className="text-sm text-danger">{t("Couldn't load operations overview: {error}", { error: error?.message ?? t("Workspace unavailable.") })}</p><Button onClick={() => { void ownerQuery.refetch(); void overviewQuery.refetch(); }}>{t("Try again")}</Button></div>;
   }
 
   const data = overviewQuery.data;
-  if (!data) return <div role="alert" className="space-y-4"><h1 className="text-[28px] font-bold">Operations Overview</h1><p className="text-sm text-muted-foreground">Your workspace could not be loaded.</p><Button onClick={() => { void ownerQuery.refetch(); }}>Try again</Button></div>;
+  if (!data) return <div lang={locale} role="alert" className="space-y-4"><h1 className="text-[28px] font-bold">{t("Operations Overview")}</h1><p className="text-sm text-muted-foreground">{t("Your workspace could not be loaded.")}</p><Button onClick={() => { void ownerQuery.refetch(); }}>{t("Try again")}</Button></div>;
 
   const now = new Date();
   const todayStart = startOfDay(now);
@@ -258,25 +260,25 @@ function Overview() {
   const awaitingCheckout = activeJobs.length;
 
   return (
-    <div className="space-y-6">
+    <div lang={locale} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[28px] font-bold leading-none tracking-tight">Operations Overview</h1>
+          <h1 className="text-[28px] font-bold leading-none tracking-tight">{t("Operations Overview")}</h1>
           <p className="mt-2 text-[13.5px] text-muted-foreground">
-            Live status of your cleaning operations • {now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
+            {t("Live status of your cleaning operations")} • {now.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => downloadJobs(data.jobs)} className="flex h-9 items-center gap-2 rounded-xl border border-border bg-card px-4 text-[13px] font-medium hover:bg-accent">
-            <Download className="h-4 w-4" /> Export jobs
+            <Download className="h-4 w-4" /> {t("Export jobs")}
           </Button>
           <Link to="/admin/$section" params={{ section: "checkin" }} className="flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-[13px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
-            <ClipboardCheck className="h-4 w-4" /> View Daily Tasks
+            <ClipboardCheck className="h-4 w-4" /> {t("View Daily Tasks")}
           </Link>
         </div>
       </div>
 
-      <section aria-label="Operations summaries" className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={t("Operations summaries")} className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
         {summaryCards.map((item) => {
           const Icon = ToneIcon[item.tone];
           return (
@@ -285,11 +287,11 @@ function Overview() {
                 <div className={cn("grid h-9 w-9 place-items-center rounded-xl", toneIcon[item.tone])}><Icon className="h-5 w-5" /></div>
                 <span className={cn("h-2.5 w-2.5 rounded-full", toneDot[item.tone])} />
               </div>
-              <h2 className="mb-4 whitespace-nowrap text-sm font-semibold leading-5">{item.title}</h2>
+              <h2 className="mb-4 text-sm font-semibold leading-5">{t(item.title)}</h2>
               <div className="space-y-2">
                 {item.rows.map(([label, value]) => (
                   <div key={label} className="flex justify-between gap-3 text-[12.5px]">
-                    <span className="text-muted-foreground">{label}</span><span className="font-semibold">{value}</span>
+                    <span className="text-muted-foreground">{t(label)}</span><span className="font-semibold">{value}</span>
                   </div>
                 ))}
               </div>
@@ -298,24 +300,24 @@ function Overview() {
         })}
         {companyId && <OverviewMetrics companyId={companyId} />}
         <article className="flex min-w-0 flex-col gap-4 rounded-2xl bg-linear-to-br from-blue-950 to-blue-800 p-6 text-white shadow-card">
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-200">New feature · Stripe &amp; GoCardless</p>
-          <h2 className="text-xl font-bold leading-tight">Collect from clients. Pay your team.</h2>
+          <p className="text-xs font-semibold uppercase tracking-wider text-blue-200">{t("New feature · Stripe & GoCardless")}</p>
+          <h2 className="text-xl font-bold leading-tight">{t("Collect from clients. Pay your team.")}</h2>
           <p className="text-sm leading-relaxed text-blue-100">
-            Try payment links with QR codes and simulated team payouts. The demo includes a 1% CleanMa fee plus an illustrative gateway fee.
+            {t("Try payment links with QR codes and simulated team payouts. The demo includes a 1% CleanMa fee plus an illustrative gateway fee.")}
           </p>
           <Link
             to="/admin/$section"
             params={{ section: "payments" }}
             className="mt-auto flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-blue-950 transition hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
           >
-            Open Payments <ArrowRight className="size-4" aria-hidden="true" />
+            {t("Open Payments")} <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
         </article>
       </section>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className={cn(card, "p-6 xl:col-span-2")}>
-          <div className="mb-6 flex items-center justify-between"><h3 className="text-[15px] font-semibold">Company Snapshot</h3></div>
+          <div className="mb-6 flex items-center justify-between"><h3 className="text-[15px] font-semibold">{t("Company Snapshot")}</h3></div>
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
             {[
               { label: "Customers", value: data.customerCount, sub: "Company records", icon: Users },
@@ -326,34 +328,34 @@ function Overview() {
               <div key={item.label} className="space-y-2">
                 <div className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-accent"><item.icon className="h-5 w-5 text-muted-foreground" /></div>
                 <div className="text-[28px] font-bold leading-none tracking-tight">{item.value}</div>
-                <div className="text-[13px] font-medium">{item.label}</div>
-                <div className="text-[11px] text-muted-foreground">{item.sub}</div>
+                <div className="text-[13px] font-medium">{t(item.label === "Jobs today" ? "Jobs Today" : item.label)}</div>
+                <div className="text-[11px] text-muted-foreground">{t(item.sub)}</div>
               </div>
             ))}
           </div>
           <div className="mt-6 grid grid-cols-1 gap-4 border-t border-border pt-6 text-[12.5px] sm:grid-cols-3">
-            <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-success-strong" /> Company-scoped records</div>
-            <div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-primary" /> Live job updates</div>
-            <div className="flex items-center gap-2"><CircleCheck className="h-4 w-4 text-success-strong" /> {proofToday} jobs with check-in and check-out today</div>
+            <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-success-strong" /> {t("Company-scoped records")}</div>
+            <div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-primary" /> {t("Live job updates")}</div>
+            <div className="flex items-center gap-2"><CircleCheck className="h-4 w-4 text-success-strong" /> {t("Jobs with check-in and check-out today: {n}", { n: proofToday })}</div>
           </div>
         </div>
 
         <div className="relative overflow-hidden rounded-2xl bg-ink p-6 text-ink-foreground">
           <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
           <div className="relative">
-            <div className="text-[12px] font-semibold uppercase tracking-widest opacity-60">Proof of Service</div>
-            <h3 className="mt-3 text-[18px] font-bold leading-tight">Track each assigned job.</h3>
-            <p className="mt-2 text-[13px] leading-relaxed opacity-70">Check-in and check-out timestamps, GPS coordinates and job status are recorded from the cleaner app.</p>
+            <div className="text-[12px] font-semibold uppercase tracking-widest opacity-60">{t("Proof of Service")}</div>
+            <h3 className="mt-3 text-[18px] font-bold leading-tight">{t("Track each assigned job.")}</h3>
+            <p className="mt-2 text-[13px] leading-relaxed opacity-70">{t("Check-in and check-out timestamps, GPS coordinates and job status are recorded from the cleaner app.")}</p>
             <div className="mt-5 space-y-3">
               <div className="flex items-center justify-between rounded-xl bg-ink-foreground/10 px-3 py-2.5 text-[12px]">
-                <span>Jobs completed today</span><span className="font-semibold">{todayJobs.filter((job) => statusOf(job) === "completed").length} / {todayJobs.length}</span>
+                <span>{t("Jobs completed today")}</span><span className="font-semibold">{todayJobs.filter((job) => statusOf(job) === "completed").length} / {todayJobs.length}</span>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-ink-foreground/10 px-3 py-2.5 text-[12px]">
-                <span>Awaiting check-out</span><span className="font-bold text-success">{awaitingCheckout}</span>
+                <span>{t("Awaiting check-out")}</span><span className="font-bold text-success">{awaitingCheckout}</span>
               </div>
             </div>
             <Link to="/admin/$section" params={{ section: "reports" }} className="mt-5 grid h-10 w-full place-items-center rounded-xl bg-card text-[13px] font-semibold text-foreground transition hover:bg-secondary">
-              Open Reports →
+              {t("Open Reports")} →
             </Link>
           </div>
         </div>
@@ -362,9 +364,9 @@ function Overview() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className={cn(card, "p-5")}>
           <div className="mb-4 flex items-center justify-between">
-            <div><h3 className="text-[14px] font-semibold">Active staff check-ins</h3><p className="mt-1 text-[11px] text-muted-foreground">Relative plot of current GPS points</p></div>
+            <div><h3 className="text-[14px] font-semibold">{t("Active staff check-ins")}</h3><p className="mt-1 text-[11px] text-muted-foreground">{t("Relative plot of current GPS points")}</p></div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-[11px] font-bold text-success-strong">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" /> {activeJobs.length} active
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" /> {t("Active: {n}", { n: activeJobs.length })}
             </span>
           </div>
           <div className="relative h-[300px] overflow-hidden rounded-xl border border-ink bg-map">
@@ -375,19 +377,19 @@ function Overview() {
                 <span className="max-w-40 truncate rounded-full bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground shadow">{job.staff?.name ?? job.title}</span>
               </div>
             ))}
-            {!gpsJobs.length && <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted-foreground">No active jobs with GPS coordinates.</p>}
-            {gpsJobs.length > 0 && <div className="absolute bottom-3 left-3 rounded-full border border-ink-foreground/10 bg-ink/80 px-3 py-1.5 text-[11px] font-medium text-ink-foreground backdrop-blur">Relative position • GPS from active jobs</div>}
+            {!gpsJobs.length && <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted-foreground">{t("No active jobs with GPS coordinates.")}</p>}
+            {gpsJobs.length > 0 && <div className="absolute bottom-3 left-3 rounded-full border border-ink-foreground/10 bg-ink/80 px-3 py-1.5 text-[11px] font-medium text-ink-foreground backdrop-blur">{t("Relative position • GPS from active jobs")}</div>}
           </div>
         </div>
 
         <div className={cn(card, "p-5")}>
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-[14px] font-semibold">Recent Check-ins — Today</h3>
+            <h3 className="text-[14px] font-semibold">{t("Recent Check-ins — Today")}</h3>
             <span className="rounded-full bg-secondary px-2 py-1 text-[11px] font-medium text-muted-foreground">{todayCheckins.length}</span>
           </div>
           <div className="space-y-3">
             {todayCheckins.slice(0, 6).map((job) => {
-              const cleanerName = job.staff?.name ?? "Unassigned";
+              const cleanerName = job.staff?.name ?? t("Unassigned");
               const initials = cleanerName.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
               const hasGps = job.check_in_latitude !== null && job.check_in_longitude !== null;
               return (
@@ -397,16 +399,16 @@ function Overview() {
                     <div className="truncate text-[13px] font-medium leading-tight"><span className="font-semibold">{cleanerName}</span> <span className="font-normal text-muted-foreground">@ {job.clients?.name ?? job.title}</span></div>
                     <div className="mt-1 flex items-center gap-2">
                       <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><Clock3 className="h-3 w-3" /> {fmt(job.check_in_at)}</span>
-                      <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold", hasGps ? "border-success-border bg-success-soft text-success-strong" : "border-warning-border bg-warning-soft text-warning-strong")}>{hasGps ? "GPS recorded" : "GPS unavailable"}</span>
+                      <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold", hasGps ? "border-success-border bg-success-soft text-success-strong" : "border-warning-border bg-warning-soft text-warning-strong")}>{hasGps ? t("GPS recorded") : t("GPS unavailable")}</span>
                     </div>
                   </div>
                 </div>
               );
             })}
-            {!todayCheckins.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No check-ins recorded today.</p>}
+            {!todayCheckins.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{t("No check-ins recorded today.")}</p>}
           </div>
           <Link to="/admin/$section" params={{ section: "checkin" }} className="mt-4 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-card text-[12px] font-semibold transition hover:bg-accent">
-            View all check-ins <ArrowRight className="h-3.5 w-3.5" />
+            {t("View all check-ins")} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>
@@ -414,32 +416,32 @@ function Overview() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className={cn(card, "p-5")}>
           <div className="mb-2 flex items-start justify-between gap-3">
-            <div><h3 className="text-[14px] font-semibold">Jobs completed — last 7 days</h3><p className="mt-1 text-[12px] text-muted-foreground">{completedThisWeek.length} completed jobs</p></div>
+            <div><h3 className="text-[14px] font-semibold">{t("Jobs completed — last 7 days")}</h3><p className="mt-1 text-[12px] text-muted-foreground">{t("Completed jobs: {n}", { n: completedThisWeek.length })}</p></div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary-soft px-2.5 py-1 text-[11px] font-bold text-primary">
-              <TrendingUp className="h-3 w-3" /> {weekDifference > 0 ? `+${weekDifference}` : weekDifference} vs prior 7d
+              <TrendingUp className="h-3 w-3" /> {t("Compared with the previous 7 days: {n}", { n: weekDifference > 0 ? `+${weekDifference}` : weekDifference })}
             </span>
           </div>
           {completedThisWeek.length ? (
             <>
               <div className="mt-4 relative h-[160px] w-full text-primary">
-                <svg viewBox="0 0 340 140" className="h-full w-full" preserveAspectRatio="none" role="img" aria-label="Completed jobs per day">
+                <svg viewBox="0 0 340 140" className="h-full w-full" preserveAspectRatio="none" role="img" aria-label={t("Completed jobs per day")}>
                   <defs><linearGradient id="jobsGrad" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="currentColor" stopOpacity="0.22" /><stop offset="100%" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
                   <g stroke="var(--border)" strokeWidth="0.5"><line x1="0" y1="35" x2="340" y2="35" strokeDasharray="4 4" /><line x1="0" y1="70" x2="340" y2="70" strokeDasharray="4 4" /><line x1="0" y1="105" x2="340" y2="105" strokeDasharray="4 4" /></g>
                   <path d={areaPath} fill="url(#jobsGrad)" />
                   <path d={linePath} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                  {chartPoints.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.5" fill="currentColor" stroke="var(--card)" strokeWidth="2"><title>{point.count} completed</title></circle>)}
+                  {chartPoints.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="3.5" fill="currentColor" stroke="var(--card)" strokeWidth="2"><title>{t("Completed jobs: {n}", { n: point.count })}</title></circle>)}
                 </svg>
               </div>
               <div className="mt-3 flex justify-between px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                {chartDays.map(({ date }) => <span key={date.toISOString()}>{date.toLocaleDateString("en-GB", { weekday: "short" })}</span>)}
+                {chartDays.map(({ date }) => <span key={date.toISOString()}>{date.toLocaleDateString(locale, { weekday: "short" })}</span>)}
               </div>
             </>
-          ) : <p className="py-12 text-center text-sm text-muted-foreground">No completed jobs in this period.</p>}
+          ) : <p className="py-12 text-center text-sm text-muted-foreground">{t("No completed jobs in this period.")}</p>}
         </div>
 
         <div className={cn(card, "p-5")}>
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-[14px] font-semibold">Jobs needing attention — {attentionJobs.length}</h3>
+            <h3 className="text-[14px] font-semibold">{t("Jobs needing attention — {n}", { n: attentionJobs.length })}</h3>
             <span className="grid h-6 w-6 place-items-center rounded-full border border-danger-border bg-danger-soft text-[11px] font-bold text-danger">{attentionJobs.length}</span>
           </div>
           <div className="space-y-3">
@@ -448,15 +450,15 @@ function Overview() {
               return (
                 <div key={job.id} className="flex items-start gap-3 rounded-xl border border-border p-3 transition hover:bg-accent">
                   <div className={cn("mt-0.5 grid h-8 w-8 place-items-center rounded-xl border", tone)}><TriangleAlert className="h-4 w-4" /></div>
-                  <div className="min-w-0 flex-1"><div className="truncate text-[13px] font-semibold">{job.clients?.name ?? job.title} — {issue}</div><div className="mt-1 text-[11px] text-muted-foreground">{fmt(job.scheduled_date)} • {job.staff?.name ?? "Unassigned"}</div></div>
-                  <span className={cn("shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider", tone)}>{priority}</span>
+                  <div className="min-w-0 flex-1"><div className="truncate text-[13px] font-semibold">{job.clients?.name ?? job.title} — {t(issue)}</div><div className="mt-1 text-[11px] text-muted-foreground">{fmt(job.scheduled_date)} • {job.staff?.name ?? t("Unassigned")}</div></div>
+                  <span className={cn("shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider", tone)}>{t(priority)}</span>
                 </div>
               );
             })}
-            {!attentionJobs.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No jobs need attention.</p>}
+            {!attentionJobs.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{t("No jobs need attention.")}</p>}
           </div>
           <Link to="/admin/$section" params={{ section: "reports" }} className="mt-4 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-ink text-[12px] font-semibold text-ink-foreground transition hover:bg-ink/90">
-            Review job reports <ArrowRight className="h-3.5 w-3.5" />
+            {t("Review job reports")} <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       </div>
