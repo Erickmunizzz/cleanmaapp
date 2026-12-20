@@ -1,11 +1,13 @@
 import {RoleGate} from "@/lib/role-access";
 import { SubscriptionProvider } from "@/components/admin/SubscriptionProvider";
+import { OwnerLocaleProvider, useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { useState } from "react";
 import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminTopbar } from "@/components/admin/AdminTopbar";
 
 import { InstallGuide, pwaHead } from "@/lib/pwa";
+import { installCopyForLocale } from "../../cleaner/src/i18n.js";
 
 export const Route = createFileRoute("/admin")({
   head: () => pwaHead("owner"),
@@ -13,15 +15,21 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminLayout() {
-  const [menuOpen, setMenuOpen] = useState(false);
   const login=useRouterState({select:s=>s.location.pathname})==='/admin/login';
-  if(login)return <><Outlet/><InstallGuide portal="owner" /></>;
+  if(login)return <><Outlet/><OwnerLocaleProvider><OwnerInstallGuide /></OwnerLocaleProvider></>;
+  return <OwnerLocaleProvider><OwnerWorkspace /></OwnerLocaleProvider>;
+}
+
+function OwnerWorkspace() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { t, locale } = useOwnerLocale();
   return (<>
     <RoleGate role="owner"><div className="flex min-h-screen overflow-x-clip bg-background text-foreground">
       <AdminSidebar open={menuOpen} onNavigate={() => setMenuOpen(false)} />
       {menuOpen && (
         <button
-          aria-label="Close menu"
+          lang={locale}
+          aria-label={t("Close menu")}
           onClick={() => setMenuOpen(false)}
           className="fixed inset-0 z-30 bg-ink/40 lg:hidden"
         />
@@ -33,6 +41,11 @@ function AdminLayout() {
         </main>
       </div>
     </div></RoleGate>
-    <InstallGuide portal="owner" />
+    <OwnerInstallGuide />
   </>);
+}
+
+function OwnerInstallGuide() {
+  const { locale } = useOwnerLocale();
+  return <InstallGuide portal="owner" copy={installCopyForLocale(locale)} />;
 }

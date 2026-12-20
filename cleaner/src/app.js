@@ -1,3 +1,4 @@
+import {CLEANER_MARKETS, useCleanerMarket, cleanerInstallCopy, translateCleaner as translateCleanerUI, cleanerJobStatus, displayCleanerDay} from "./i18n.js";
 import brandLogo from '../../public/cleanma-logo.png';
 import {dayKey} from './supabase.js';
 import {useCleaner} from './use-cleaner.js';
@@ -7209,15 +7210,15 @@ function CleanerSupport() {
   return p("details", {
     onToggle: event => { if (!event.currentTarget.open) setCopyStatus(""); },
     children: [f("summary", {
-      title: "Help & support",
-      "aria-label": "Help & support",
+      title: translateCleanerUI("Help & support"),
+      "aria-label": translateCleanerUI("Help & support"),
       className: "w-7 h-7 grid place-items-center rounded-full bg-white border border-slate-200",
       style: {cursor: "pointer", listStyle: "none"},
       children: f(rn, {className: "w-4 h-4 text-slate-600"})
     }), p("div", {
       className: "p-3 bg-white border border-slate-200 rounded-xl shadow-lg",
       style: {position: "absolute", top: "100%", right: "1rem", maxWidth: "calc(100% - 2rem)", fontSize: "0.875rem"},
-      children: [f("p", {className: "font-semibold", children: "Contact support"}), f("a", {
+      children: [f("p", {className: "font-semibold", children: translateCleanerUI("Contact support")}), f("a", {
         ref: supportLink,
         href: SUPPORT_MAILTO,
         className: "block mt-1 text-blue-600",
@@ -7227,15 +7228,22 @@ function CleanerSupport() {
         type: "button",
         className: "mt-2 px-3 py-1 rounded-full border border-slate-200",
         onClick: async () => setCopyStatus(
-          await copySupportEmail(supportLink.current) ? "Email copied." : "Copy the email address manually."
+          await copySupportEmail(supportLink.current) ? translateCleanerUI("Email copied.") : translateCleanerUI("Copy the email address manually.")
         ),
-        children: "Copy email"
+        children: translateCleanerUI("Copy email")
       }), f("p", {role: "status", className: "mt-1 text-xs text-slate-600", children: copyStatus})]
     })]
   });
 }
 
 function xo() {
+  const [selectedMarket, selectMarket] = useCleanerMarket(A);
+  A.useEffect(() => {
+    const guide = document.querySelector('cleanma-install[data-portal="cleaner"]');
+    const copy = cleanerInstallCopy(selectedMarket);
+    if (copy) guide?.setAttribute("data-install-copy", copy);
+    else guide?.removeAttribute("data-install-copy");
+  }, [selectedMarket]);
   const live = useCleaner(A);
   const Jr = live.jobs;
   let [e, n] = [Boolean(live.workspace), () => {}],
@@ -7324,6 +7332,12 @@ function xo() {
               className: "font-extrabold tracking-tight text-[15px]",
               children: "CleanMa"
             })]
+           }), f("select", {
+             value: selectedMarket,
+             onChange: event => selectMarket(event.target.value),
+             "aria-label": translateCleanerUI("Country and language"), title: translateCleanerUI("Country and language"),
+             className: "ml-auto w-24 min-w-0 rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-[12px]",
+             children: CLEANER_MARKETS.map(({id, name}) => f("option", {value: id, children: name}, id))
            }), e && f(panels.Notifications, {live}), f(CleanerSupport, {})]
         }), f("div", {
           className: "flex-1 overflow-y-auto bg-[#F8FAFC] relative",
@@ -7343,7 +7357,7 @@ function xo() {
                     className: "mt-1 flex items-center gap-2 text-[13px] text-slate-600",
                     children: [f(Lr, {
                       className: "w-4 h-4"
-                    }), " " + live.today + " · " + Vt.length + " visits"]
+                    }), " " + displayCleanerDay(live.today) + " · " + translateCleanerUI("{count} visits",{count:Vt.length})]
                   })]
                 }), f("div", {
                   className: "w-11 h-11 rounded-full bg-slate-900 text-white grid place-items-center font-bold text-[13px]",
@@ -7355,37 +7369,37 @@ function xo() {
                   className: "bg-white rounded-2xl border border-slate-200 p-3",
                   children: [f("div", {
                     className: "text-[11px] font-bold tracking-widest uppercase text-slate-400",
-                    children: "Today"
+                    children: translateCleanerUI("Today")
                   }), p("div", {
                     className: "mt-1 text-[20px] font-extrabold",
                     children: live.hoursToday + "h"
                   }), f("div", {
                     className: "text-[11px] text-emerald-600 font-medium",
-                    children: [g.size, " visits"]
+                    children: translateCleanerUI("{count} visits",{count:g.size})
                   })]
                 }), p("div", {
                   className: "bg-white rounded-2xl border border-slate-200 p-3",
                   children: [f("div", {
                     className: "text-[11px] font-bold tracking-widest uppercase text-slate-400",
-                    children: "This week"
+                    children: translateCleanerUI("This week")
                   }), p("div", {
                     className: "mt-1 text-[20px] font-extrabold",
                     children: live.hoursWeek + "h"
                   }), f("div", {
                     className: "text-[11px] text-slate-500",
-                    children: live.visitsWeek + " visits"
+                    children: translateCleanerUI("{count} visits",{count:live.visitsWeek})
                   })]
                 }), p("div", {
                   className: "bg-white rounded-2xl border border-slate-200 p-3",
                   children: [f("div", {
                     className: "text-[11px] font-bold tracking-widest uppercase text-slate-400",
-                    children: "Month"
+                    children: translateCleanerUI("Month")
                   }), p("div", {
                     className: "mt-1 text-[20px] font-extrabold",
                     children: live.hoursMonth + "h"
                   }), f("div", {
                     className: "text-[11px] text-slate-500",
-                    children: "Total"
+                    children: translateCleanerUI("Total")
                   })]
                 })]
               }), f("div", {
@@ -7436,7 +7450,7 @@ function xo() {
                           }), " ", m.time]
                         }), f("span", {
                           className: `px-2.5 h-7 grid place-items-center rounded-full text-[11px] font-extrabold tracking-wider ${J ? "bg-emerald-600 text-white" : L ? "bg-[#2563EB] text-white animate-pulse" : Ye ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600"}`,
-                          children: m.status
+                          children: cleanerJobStatus(m.status)
                         })]
                       }), p("span", {
                         className: "text-[11px] text-slate-500 flex items-center gap-1",
@@ -7453,7 +7467,7 @@ function xo() {
                   }, m.id);
                 }) : f("div", {
                   className: "rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500",
-                  children: live.loading ? "Loading assigned jobs…" : "No jobs assigned for today."
+                  children: live.loading ? translateCleanerUI("Loading assigned jobs…") : translateCleanerUI("No jobs assigned for today.")
                 })
               })]
             }), O && !Jo && p("div", {
@@ -7462,7 +7476,7 @@ function xo() {
                 className: "sticky top-0 z-10 bg-white border-b border-slate-100 px-4 h-[56px] flex items-center gap-3",
                 children: [f("button", {
                   onClick: () => { live.cancelNfc(); i(null); },
-                  "aria-label": "Back to visits",
+                  "aria-label": translateCleanerUI("Back to visits"),
                   className: "w-9 h-9 rounded-full bg-slate-50 border border-slate-200 grid place-items-center",
                   children: f(Ur, {
                     className: "w-5 h-5"
@@ -7478,7 +7492,7 @@ function xo() {
                   })]
                 }), f("span", {
                   className: `px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider ${O.status === "IN_PROGRESS" ? "bg-emerald-50 border border-emerald-200 text-emerald-700" : "bg-blue-50 border border-blue-200 text-blue-700"}`,
-                  children: O.status.replaceAll("_", " ")
+                  children: cleanerJobStatus(O.status, O.status.replaceAll("_", " "))
                 })]
               }), p("div", {
                 className: "p-4 space-y-4",
@@ -7517,7 +7531,7 @@ function xo() {
                     className: "bg-white rounded-2xl border border-slate-200 p-3",
                     children: [f("div", {
                       className: "text-[11px] font-bold tracking-widest uppercase text-slate-400",
-                      children: "Contact"
+                      children: translateCleanerUI("Contact")
                     }), f("div", {
                       className: "mt-1 font-semibold text-[13px]",
                       children: O.contactName
@@ -7532,7 +7546,7 @@ function xo() {
                     className: "bg-white rounded-2xl border border-slate-200 p-3",
                     children: [f("div", {
                       className: "text-[11px] font-bold tracking-widest uppercase text-slate-400",
-                      children: "Door code"
+                      children: translateCleanerUI("Door code")
                     }), p("div", {
                       className: "mt-1 flex items-center gap-2",
                       children: [f("span", {
@@ -7548,7 +7562,7 @@ function xo() {
                         })
                       })]
                     }), p("button", {
-                      onClick: () => navigator.clipboard.writeText(O.doorCode).then(() => Be("Copied"), () => Be("Copy unavailable")),
+                      onClick: () => navigator.clipboard.writeText(O.doorCode).then(() => Be(translateCleanerUI("Copied")), () => Be(translateCleanerUI("Copy unavailable"))),
                       className: "mt-2 inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold",
                       children: [f(Hr, {
                         className: "w-3 h-3"
@@ -7565,7 +7579,7 @@ function xo() {
                   }), p("div", {
                     children: [f("div", {
                       className: "text-[12px] font-bold",
-                      children: "Materials needed"
+                      children: translateCleanerUI("Materials needed")
                     }), f("div", {
                       className: "text-[12px] text-amber-900 mt-0.5",
                       children: O.materials
@@ -7585,10 +7599,10 @@ function xo() {
                       className: "flex items-center justify-between",
                       children: [f("div", {
                         className: "font-bold text-[14px]",
-                        children: "Cleaning Plan"
+                        children: translateCleanerUI("Cleaning Plan")
                       }), p("div", {
                         className: "text-[12px] font-bold px-2.5 py-1 rounded-full bg-slate-900 text-white",
-                        children: [Jn(O.id), "/", jn(O), " completed"]
+                        children: translateCleanerUI("{done}/{total} completed", {done: Jn(O.id), total: jn(O)})
                       })]
                     }), f("div", {
                       className: "mt-3 h-2 bg-slate-100 rounded-full overflow-hidden",
@@ -7638,7 +7652,7 @@ function xo() {
                       className: "h-[56px] rounded-2xl bg-white border-2 border-slate-200 font-bold text-[13px] flex flex-col items-center justify-center gap-1 hover:bg-slate-50 active:scale-[0.98]",
                       children: [f(zn, {
                         className: "w-5 h-5 text-[#2563EB]"
-                      }), " Before/After (", T[O.id] || 0, "/2)"]
+                      }), " " + translateCleanerUI("Before/After") + " (", T[O.id] || 0, "/2)"]
                     })]
                   }), p("button", {
                     onClick: () => R(true),
@@ -7653,13 +7667,13 @@ function xo() {
                     children: [f($e, {
                       className: "w-5 h-5"
                     }), " CHECK-OUT & Finish"]
-                  }), f("button", {onClick:()=>bc("nfc"),disabled:live.busy||Jn(O.id)<jn(O),className:"w-full h-12 rounded-2xl border border-slate-200 text-sm",children:"NFC check-out (optional)"}), Jn(O.id) < jn(O) && p("div", {
+                  }), f("button", {onClick:()=>bc("nfc"),disabled:live.busy||Jn(O.id)<jn(O),className:"w-full h-12 rounded-2xl border border-slate-200 text-sm",children:translateCleanerUI("NFC check-out (optional)")}), Jn(O.id) < jn(O) && p("div", {
                     className: "text-center text-[11px] text-slate-500",
-                    children: ["Complete all ", jn(O), " tasks to check-out"]
+                    children: translateCleanerUI("Complete all {count} tasks to check-out", {count: jn(O)})
                   })]
                 }) : f("p", {
                   className: "text-sm text-slate-600",
-                  children: "Attendance and checklist changes are not available for this visit."
+                  children: translateCleanerUI("Attendance and checklist changes are not available for this visit.")
                 })]
               })]
             }), o === "earnings" && !u && f(panels.Hours, {
@@ -7681,7 +7695,7 @@ function xo() {
                     })
                   }), f("h2", {
                     className: "mt-5 text-[24px] font-extrabold tracking-tight",
-                    children: "Job completed"
+                    children: translateCleanerUI("Job completed")
                   }), p("p", {
                     className: "mt-2 text-[14px] text-slate-600 leading-relaxed",
                     children: ["£", O.pay, " will be added to your earnings. GPS log saved, photos uploaded, report sent to manager."]
@@ -7691,7 +7705,7 @@ function xo() {
                       className: "flex justify-between",
                       children: [f("span", {
                         className: "text-slate-500",
-                        children: "Time worked"
+                        children: translateCleanerUI("Time worked")
                       }), f("span", {
                         className: "font-bold",
                         children: O.check_in_at && O.check_out_at ? ((new Date(O.check_out_at)-new Date(O.check_in_at))/3600000).toFixed(1)+"h" : "—"
@@ -7700,7 +7714,7 @@ function xo() {
                       className: "flex justify-between",
                       children: [f("span", {
                         className: "text-slate-500",
-                        children: "Checklist"
+                        children: translateCleanerUI("Checklist")
                       }), f("span", {
                         className: "font-bold",
                         children: Jn(O) + "/" + jn(O) + " completed"
@@ -7709,7 +7723,7 @@ function xo() {
                       className: "flex justify-between",
                       children: [f("span", {
                         className: "text-slate-500",
-                        children: "Photos"
+                        children: translateCleanerUI("Photos")
                       }), p("span", {
                         className: "font-bold",
                         children: [T[O.id] || 2, " uploaded"]
@@ -7721,7 +7735,7 @@ function xo() {
                         children: "GPS"
                       }), f("span", {
                         className: "font-bold text-emerald-700",
-                        children: O.check_in_at ? "GPS attendance recorded" : "Not checked in"
+                        children: O.check_in_at ? translateCleanerUI("GPS attendance recorded") : translateCleanerUI("Not checked in")
                       })]
                     })]
                   }), p("div", {
@@ -7745,7 +7759,7 @@ function xo() {
               }), f("button", {
                 onClick: ed,
                 className: "w-full h-[56px] rounded-2xl bg-slate-900 text-white font-bold text-[15px]",
-                children: "Done • Back to Today"
+                children: translateCleanerUI("Done • Back to Today")
               })]
             })]
           })
@@ -7753,22 +7767,22 @@ function xo() {
           className: "h-[84px] shrink-0 bg-white border-t border-slate-200 px-2 flex items-center justify-around pb-3",
           children: [{
             id: "today",
-            label: "Today",
+            label: translateCleanerUI("Today"),
             icon: Br,
             count: Vt.length || null
           }, {
             id: "chat",
-            label: "Chat",
+            label: translateCleanerUI("Chat"),
             icon: Zr,
             count: live.messages.filter(m=>m.recipient_id===live.workspace?.profile.id && !m.read_at).length || null
           }, {
             id: "earnings",
-            label: "Hours",
+            label: translateCleanerUI("Hours"),
             icon: Mr,
             count: null
           }, {
             id: "profile",
-            label: "Profile",
+            label: translateCleanerUI("Profile"),
             icon: Zr,
             count: null
           }].map(m => {

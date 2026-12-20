@@ -1,8 +1,11 @@
+import { useCleanerLocale } from "@/funcionario/CleanerLocale";
 import {useEffect,useState} from 'react';
 import {supabase} from '@/integrations/supabase/client';
 import {roleDestination} from './role-destination';
 export {roleDestination} from './role-destination';
 export function RoleGate({role,children}:{role:'owner'|'cleaner';children:React.ReactNode}){
+ const { t: cleanerText, locale } = useCleanerLocale();
+ const t = (text:string) => role === "cleaner" ? cleanerText(text) : text;
  const [allowed,setAllowed]=useState(false);
  const [error,setError]=useState('');
  const [retry,setRetry]=useState(0);
@@ -23,6 +26,6 @@ export function RoleGate({role,children}:{role:'owner'|'cleaner';children:React.
   const {data}=supabase.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){leave();return;}if(event==='TOKEN_REFRESHED')return;clearTimeout(authTimer);authTimer=setTimeout(()=>void check(),0)});
   return()=>{alive=false;clearInterval(timer);clearTimeout(authTimer);data.subscription.unsubscribe()};
  },[role,retry]);
- if(error)return <div role="alert" className="p-6">{error}<button className="ml-3 underline" onClick={()=>{setError('');setRetry(n=>n+1)}}>Retry</button></div>;
- return allowed?<>{children}</>:<div role="status" className="flex min-h-screen items-center justify-center bg-background"><div><img src="/cleanma-logo.png" alt="CleanMa" className="h-12 w-20 object-contain"/><p>Restoring your session…</p></div></div>;
+ if(error)return <div role="alert" lang={role === "cleaner" ? locale : undefined} className="p-6">{t(error)}<button className="ml-3 underline" onClick={()=>{setError('');setRetry(n=>n+1)}}>{t("Retry")}</button></div>;
+ return allowed?<>{children}</>:<div role="status" lang={role === "cleaner" ? locale : undefined} className="flex min-h-screen items-center justify-center bg-background"><div><img src="/cleanma-logo.png" alt="CleanMa" className="h-12 w-20 object-contain"/><p>{t("Restoring your session…")}</p></div></div>;
 }

@@ -1,3 +1,5 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateOwnerSettings, type OwnerSettingsValues } from "@/lib/owner-settings-messages";
 import {PaymentConnections} from "./PaymentConnections";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,10 +23,9 @@ type Wage = Tables<"company_wage_preferences">;
 type Integrations = Tables<"company_integration_preferences">;
 
 const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
-const dateLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", dateStyle: "long" });
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 const selectClass = "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm";
-const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const weekdays = [0,1,2,3,4,5,6];
 const dayMs = 86_400_000;
 const londonToday = () => dateKey.format(new Date());
 
@@ -63,13 +64,18 @@ function Toggle({ label, value, change }: { label: string; value: boolean; chang
   </label>;
 }
 function SaveFooter({ pending, error }: { pending: boolean; error: Error | null }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?: OwnerSettingsValues) => translateOwnerSettings(locale,key,values);
   return <>
-    {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
-    <div className="flex justify-end"><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save changes"}</Button></div>
+    {error && <p role="alert" className="text-sm text-destructive">{t(error.message)}</p>}
+    <div className="flex justify-end"><Button type="submit" disabled={pending}>{t(pending ? "Saving…" : "Save changes")}</Button></div>
   </>;
 }
 
 function InvoiceEditor({ initial, close }: { initial: Invoice; close: () => void }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?: OwnerSettingsValues) => translateOwnerSettings(locale,key,values);
+  const dateLabel = new Intl.DateTimeFormat(locale, { timeZone:"UTC",dateStyle:"long" });
   const [draft, setDraft] = useState(initial);
   const client = useQueryClient();
   const amount = useQuery({
@@ -92,25 +98,25 @@ function InvoiceEditor({ initial, close }: { initial: Invoice; close: () => void
   }
   return <><form className="space-y-4" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
     <fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2">
-      <Field label="Default interval"><select className={selectClass} value={draft.default_interval} onChange={e => update("default_interval", e.target.value)}>
-        <option value="weekly">Weekly</option><option value="biweekly">Bi-weekly</option><option value="monthly">Monthly</option>
+      <Field label={t("Default interval")}><select className={selectClass} value={draft.default_interval} onChange={e => update("default_interval", e.target.value)}>
+        <option value="weekly">{t("Weekly")}</option><option value="biweekly">{t("Bi-weekly")}</option><option value="monthly">{t("Monthly")}</option>
       </select></Field>
-      <Field label="Custom cycle (days)"><Input type="number" min={1} max={365} step={1} placeholder="Use default interval"
+      <Field label={t("Custom cycle (days)")}><Input type="number" min={1} max={365} step={1} placeholder={t("Use default interval")}
         value={draft.custom_cycle ?? ""} onChange={e => update("custom_cycle", e.target.value === "" ? null : Number(e.target.value))} /></Field>
       {draft.default_interval === "monthly"
-        ? <Field label="Invoice day"><select className={selectClass} value={draft.invoice_month_day} onChange={e => update("invoice_month_day", Number(e.target.value))}>
-          {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>Day {i + 1}</option>)}
+        ? <Field label={t("Invoice day")}><select className={selectClass} value={draft.invoice_month_day} onChange={e => update("invoice_month_day", Number(e.target.value))}>
+          {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{t("Day {number}",{number:i+1})}</option>)}
         </select></Field>
-        : <Field label="Invoice day"><select className={selectClass} value={draft.invoice_weekday} onChange={e => update("invoice_weekday", Number(e.target.value))}>
-          {weekdays.map((day, i) => <option key={day} value={i}>{day}</option>)}
+        : <Field label={t("Invoice day")}><select className={selectClass} value={draft.invoice_weekday} onChange={e => update("invoice_weekday", Number(e.target.value))}>
+          {weekdays.map(day => <option key={day} value={day}>{new Intl.DateTimeFormat(locale,{timeZone:"UTC",weekday:"long"}).format(new Date(Date.UTC(2020,0,5+day)))}</option>)}
         </select></Field>}
-      <Field label="Cycle start"><Input type="date" required value={draft.cycle_anchor} onChange={e => update("cycle_anchor", e.target.value)} /></Field>
+      <Field label={t("Cycle start")}><Input type="date" required value={draft.cycle_anchor} onChange={e => update("cycle_anchor", e.target.value)} /></Field>
     </fieldset>
-    <Toggle label="Auto-generate invoice" value={draft.auto_generate} change={value => update("auto_generate", value)} />
-    <p className="text-xs text-muted-foreground">A custom cycle overrides the invoice day. Cycle start anchors custom and bi-weekly intervals. When enabled, the scheduler creates draft invoices for customers with saved recurring charges.</p>
+    <Toggle label={t("Auto-generate invoice")} value={draft.auto_generate} change={value => update("auto_generate", value)} />
+    <p className="text-xs text-muted-foreground">{t("A custom cycle overrides the invoice day. Cycle start anchors custom and bi-weekly intervals. When enabled, the scheduler creates draft invoices for customers with saved recurring charges.")}</p>
     <div className="rounded-xl border border-border bg-surface-2 p-4" aria-live="polite">
-      <p className="font-semibold">Next invoice: {draft.cycle_anchor ? dateLabel.format(nextInvoiceDate(draft, londonToday())) : "Select cycle start"} + {amount.isError ? "Estimate unavailable" : amount.data === undefined ? "Calculating…" : gbp.format(Number(amount.data))}</p>
-      <p className="mt-1 text-xs text-muted-foreground">Estimate based on saved charges for active recurring customers.</p>
+      <p className="font-semibold">{t("Next invoice: {date} + {amount}",{date:draft.cycle_anchor ? dateLabel.format(nextInvoiceDate(draft,londonToday())) : t("Select cycle start"),amount:amount.isError ? t("Estimate unavailable") : amount.data === undefined ? t("Calculating…") : gbp.format(Number(amount.data))})}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t("Estimate based on saved charges for active recurring customers.")}</p>
     </div>
     <SaveFooter pending={save.isPending} error={save.error} />
   </form><RecurringInvoiceCustomers companyId={initial.company_id} /></>;
@@ -126,6 +132,9 @@ const rateFields = [
 const regions = { "england-and-wales": "England and Wales", scotland: "Scotland", "northern-ireland": "Northern Ireland" } as const;
 
 function WageEditor({ initial, close }: { initial: Wage; close: () => void }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?: OwnerSettingsValues) => translateOwnerSettings(locale,key,values);
+  const dateLabel = new Intl.DateTimeFormat(locale, { timeZone:"UTC",dateStyle:"long" });
   const [draft, setDraft] = useState(initial);
   const client = useQueryClient();
   const save = useMutation({
@@ -149,33 +158,35 @@ function WageEditor({ initial, close }: { initial: Wage; close: () => void }) {
   const base = draft.base_hourly_rate;
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
     <fieldset disabled={save.isPending} className="grid gap-4 sm:grid-cols-2">
-      <Field label="Base hourly rate (GBP)"><Input type="number" min={0} max={99999999.99} step="0.01" value={base ?? ""}
+      <Field label={t("Base hourly rate (GBP)")}><Input type="number" min={0} max={99999999.99} step="0.01" value={base ?? ""}
         onChange={e => setDraft({ ...draft, base_hourly_rate: e.target.value === "" ? null : Number(e.target.value) })} /></Field>
-      {rateFields.map(([key, label]) => <Field key={key} label={label}><Input type="number" min={1} max={10} step="0.01" required
+      {rateFields.map(([key, label]) => <Field key={key} label={t(label)}><Input type="number" min={1} max={10} step="0.01" required
         value={draft[key]} onChange={e => setDraft({ ...draft, [key]: Number(e.target.value) })} /></Field>)}
-      <Field label="UK Bank Holidays region"><select className={selectClass} value={draft.holiday_region} onChange={e => setDraft({ ...draft, holiday_region: e.target.value })}>
-        {Object.entries(regions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      <Field label={t("UK Bank Holidays region")}><select className={selectClass} value={draft.holiday_region} onChange={e => setDraft({ ...draft, holiday_region: e.target.value })}>
+        {Object.entries(regions).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
       </select></Field>
     </fieldset>
     <div className="rounded-xl border border-border p-3 text-sm">
-      <a href="https://www.gov.uk/bank-holidays" target="_blank" rel="noreferrer" className="font-semibold underline">Official GOV.UK bank holidays</a>
-      {calendar.isPending ? <p>Loading calendar…</p> : calendar.error ? <p role="alert">Calendar unavailable. <button type="button" className="underline" onClick={() => void calendar.refetch()}>Try again</button></p> :
-        <ul>{nextHolidays?.length ? nextHolidays.map(day => <li key={day.date}>{dateLabel.format(new Date(day.date + "T00:00:00Z"))} · {day.title}</li>) : <li>No upcoming dates published.</li>}</ul>}
+      <a href="https://www.gov.uk/bank-holidays" target="_blank" rel="noreferrer" className="font-semibold underline">{t("Official GOV.UK bank holidays")}</a>
+      {calendar.isPending ? <p>{t("Loading calendar…")}</p> : calendar.error ? <p role="alert">{t("Calendar unavailable.")} <button type="button" className="underline" onClick={() => void calendar.refetch()}>{t("Try again")}</button></p> :
+        <ul>{nextHolidays?.length ? nextHolidays.map(day => <li key={day.date}>{dateLabel.format(new Date(day.date + "T00:00:00Z"))} · {day.title}</li>) : <li>{t("No upcoming dates published.")}</li>}</ul>}
     </div>
     <div className="rounded-xl border border-border bg-surface-2 p-4 text-sm">
-      <h3 className="font-semibold">Calculation examples</h3>
-      {base === null ? <p>Enter a base hourly rate to calculate these examples.</p> : <ol className="mt-2 list-inside list-decimal space-y-1">
-        <li>2 night hours × {gbp.format(base)} × {draft.night_multiplier} = {gbp.format(2 * base * draft.night_multiplier)}</li>
-        <li>4 weekend hours × {gbp.format(base)} × {draft.weekend_multiplier} = {gbp.format(4 * base * draft.weekend_multiplier)}</li>
-        <li>50h week with no other premiums: 40h at base, 8h at {draft.overtime_40_multiplier}× and 2h at {draft.overtime_48_multiplier}× = {gbp.format(base * (40 + 8 * draft.overtime_40_multiplier + 2 * draft.overtime_48_multiplier))}</li>
+      <h3 className="font-semibold">{t("Calculation examples")}</h3>
+      {base === null ? <p>{t("Enter a base hourly rate to calculate these examples.")}</p> : <ol className="mt-2 list-inside list-decimal space-y-1">
+        <li>{t("2 night hours × {base} × {rate} = {total}",{base:gbp.format(base),rate:draft.night_multiplier,total:gbp.format(2 * base * draft.night_multiplier)})}</li>
+        <li>{t("4 weekend hours × {base} × {rate} = {total}",{base:gbp.format(base),rate:draft.weekend_multiplier,total:gbp.format(4 * base * draft.weekend_multiplier)})}</li>
+        <li>{t("50h week with no other premiums: 40h at base, 8h at {lower}× and 2h at {higher}× = {total}",{lower:draft.overtime_40_multiplier,higher:draft.overtime_48_multiplier,total:gbp.format(base * (40 + 8 * draft.overtime_40_multiplier + 2 * draft.overtime_48_multiplier))})}</li>
       </ol>}
-      <p className="mt-2 text-xs text-muted-foreground">The wage listing uses the highest applicable multiplier without stacking premiums.</p>
+      <p className="mt-2 text-xs text-muted-foreground">{t("The wage listing uses the highest applicable multiplier without stacking premiums.")}</p>
     </div>
     <SaveFooter pending={save.isPending} error={save.error} />
   </form>;
 }
 
 function IntegrationEditor({ initial, close }: { initial: Integrations; close: () => void }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?: OwnerSettingsValues) => translateOwnerSettings(locale,key,values);
   const [draft, setDraft] = useState(initial);
   const client = useQueryClient();
   const webhook = draft.slack_webhook_url?.trim() ?? "";
@@ -201,24 +212,26 @@ function IntegrationEditor({ initial, close }: { initial: Integrations; close: (
     <PaymentConnections />
     <section className={card}>
       <h3 className="font-semibold">Slack</h3>
-      <Field label="Webhook URL"><Input type="password" autoComplete="off" maxLength={512} value={draft.slack_webhook_url ?? ""}
+      <Field label={t("Webhook URL")}><Input type="password" autoComplete="off" maxLength={512} value={draft.slack_webhook_url ?? ""}
         onChange={e => { test.reset(); setDraft({ ...draft, slack_webhook_url: e.target.value }); }} /></Field>
       <Button type="button" variant="outline" disabled={test.isPending || !slackWebhookPattern.test(webhook)} onClick={() => test.mutate()}>
-        {test.isPending ? "Sending…" : "Test notification"}
+        {t(test.isPending ? "Sending…" : "Test notification")}
       </Button>
-      {test.isSuccess && <p role="status" className="text-sm text-success-strong">Test notification delivered.</p>}
-      {test.error && <p role="alert" className="text-sm text-destructive">{test.error.message}</p>}
-      <Toggle label="New incidents" value={draft.slack_incident_events} change={value => toggle("slack_incident_events", value)} />
-      <Toggle label="Invoice events" value={draft.slack_invoice_events} change={value => toggle("slack_invoice_events", value)} />
-      <Toggle label="Check-in events" value={draft.slack_checkin_events} change={value => toggle("slack_checkin_events", value)} />
-      <Toggle label="Cancellation events" value={draft.slack_cancellation_events} change={value => toggle("slack_cancellation_events", value)} />
+      {test.isSuccess && <p role="status" className="text-sm text-success-strong">{t("Test notification delivered.")}</p>}
+      {test.error && <p role="alert" className="text-sm text-destructive">{t(test.error.message)}</p>}
+      <Toggle label={t("New incidents")} value={draft.slack_incident_events} change={value => toggle("slack_incident_events", value)} />
+      <Toggle label={t("Invoice events")} value={draft.slack_invoice_events} change={value => toggle("slack_invoice_events", value)} />
+      <Toggle label={t("Check-in events")} value={draft.slack_checkin_events} change={value => toggle("slack_checkin_events", value)} />
+      <Toggle label={t("Cancellation events")} value={draft.slack_cancellation_events} change={value => toggle("slack_cancellation_events", value)} />
     </section>
-    <p className="text-xs text-muted-foreground">Slack delivers enabled events after the webhook is saved. Xero and Stripe require provider setup.</p>
+    <p className="text-xs text-muted-foreground">{t("Slack delivers enabled events after the webhook is saved. Xero and Stripe require provider setup.")}</p>
     <SaveFooter pending={save.isPending} error={save.error} />
   </form>;
 }
 
 export function ScopedFinanceSettings({ section, companyId, close }: { section: Section; companyId: string; close: () => void }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?: OwnerSettingsValues) => translateOwnerSettings(locale,key,values);
   const descriptor = financeSections.find(item => item.id === section)!;
   const query = useQuery({
     queryKey: ["scoped-settings", section, companyId],
@@ -240,9 +253,9 @@ export function ScopedFinanceSettings({ section, companyId, close }: { section: 
   });
   return <Dialog open onOpenChange={value => { if (!value) close(); }}>
     <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-[640px]">
-      <DialogHeader><DialogTitle>{descriptor.title}</DialogTitle><DialogDescription>{descriptor.description}</DialogDescription></DialogHeader>
-      {query.isPending ? <p role="status">Loading preferences…</p> : query.error ? <div role="alert"><p>{query.error.message}</p>
-        <Button variant="outline" onClick={() => void query.refetch()}>Try again</Button></div> :
+      <DialogHeader><DialogTitle>{t(descriptor.title)}</DialogTitle><DialogDescription>{t(descriptor.description)}</DialogDescription></DialogHeader>
+      {query.isPending ? <p role="status">{t("Loading preferences…")}</p> : query.error ? <div role="alert"><p>{t(query.error.message)}</p>
+        <Button variant="outline" onClick={() => void query.refetch()}>{t("Try again")}</Button></div> :
         query.data.section === "invoice-intervals" ? <InvoiceEditor initial={query.data.row} close={close} /> :
         query.data.section === "wage-rates" ? <WageEditor initial={query.data.row} close={close} /> :
         <IntegrationEditor initial={query.data.row} close={close} />}

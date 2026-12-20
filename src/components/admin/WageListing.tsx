@@ -1,3 +1,5 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateWageListing, type WageListingValues } from "@/lib/owner-wage-listing-messages";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
@@ -6,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { readAllRows } from "@/lib/supabase-pages";
-import { absenceDate, absenceTypeLabel } from "@/lib/staff-absences";
+import { absenceTypeLabel, absenceTypes } from "@/lib/staff-absences";
 
 const workTypes = [
   "General cleaning", "Window cleaning", "Deep cleaning", "Office cleaning", "Hospital cleaning",
@@ -29,8 +31,6 @@ const card = "rounded-2xl border border-border bg-card";
 const money = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 const hoursFormat = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 4 });
 const london = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
-const periodFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC" });
-const dateLabel = (value: string) => periodFormat.format(new Date(value + "T00:00:00Z"));
 type Job = Database["public"]["Functions"]["wage_listing"]["Returns"][number];
 
 function mondayOf(value: string) {
@@ -40,6 +40,12 @@ function mondayOf(value: string) {
 }
 
 export function WageListing({ companyId }: { companyId: string }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?:WageListingValues) => translateWageListing(locale,key,values);
+  const period = new Intl.DateTimeFormat(locale,{timeZone:"UTC"});
+  const absence = new Intl.DateTimeFormat(locale,{timeZone:"UTC",dateStyle:"medium"});
+  const dateLabel = (value:string) => period.format(new Date(value+"T00:00:00Z"));
+  const absenceDate = (value:string) => absence.format(new Date(value+"T00:00:00Z"));
   const [start, setStart] = useState(() => london.format(new Date()).slice(0, 7) + "-01");
   const [end, setEnd] = useState(() => {
     const [year, month] = london.format(new Date()).split("-").map(Number);
@@ -115,26 +121,26 @@ export function WageListing({ companyId }: { companyId: string }) {
   });
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1));
 
-  return <section className="space-y-5">
-    <h1 className="text-[28px] font-bold">Wages &amp; Hours</h1>
+  return <section lang={locale} className="space-y-5">
+    <h1 className="text-[28px] font-bold">{t("Wages & Hours")}</h1>
     <div className={`${card} space-y-4 p-5`}>
       <div className="flex flex-wrap items-end gap-4">
         <fieldset>
-          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide">Period</legend>
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide">{t("Period")}</legend>
           <div className="flex flex-wrap items-center gap-2">
-            <input aria-label="Period start" className={field} type="date" value={start} onChange={event => { setStart(event.target.value); setPage(0); }} />
+            <input aria-label={t("Period start")} className={field} type="date" value={start} onChange={event => { setStart(event.target.value); setPage(0); }} />
             <span aria-hidden>–</span>
-            <input aria-label="Period end" className={field} type="date" value={end} onChange={event => { setEnd(event.target.value); setPage(0); }} />
+            <input aria-label={t("Period end")} className={field} type="date" value={end} onChange={event => { setEnd(event.target.value); setPage(0); }} />
           </div>
         </fieldset>
-        <label className="flex items-center gap-2 text-xs font-semibold uppercase">Sort by
+        <label className="flex items-center gap-2 text-xs font-semibold uppercase">{t("Sort by")}
           <select className={field} value={sort} onChange={event => { setSort(event.target.value); setPage(0); }}>
-            <option value="employee">Employee</option><option value="workplace">Workplace</option><option value="hours">Hours</option>
+            <option value="employee">{t("Employee")}</option><option value="workplace">{t("Workplace")}</option><option value="hours">{t("Hours")}</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 text-xs font-semibold uppercase">Show
+        <label className="flex items-center gap-2 text-xs font-semibold uppercase">{t("Show")}
           <select className={field} value={employee} onChange={event => { setEmployee(event.target.value); setPage(0); }}>
-            <option value="">All employees</option>
+            <option value="">{t("All employees")}</option>
             {summary.data?.staff.map(staff => <option key={staff.id} value={staff.id}>{staff.name}</option>)}
           </select>
         </label>
@@ -144,7 +150,7 @@ export function WageListing({ companyId }: { companyId: string }) {
           <label key={key} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
             <input type="checkbox" className="size-4 accent-primary" checked={flags[key]}
               onChange={event => { setFlags({ ...flags, [key]: event.target.checked }); setPage(0); }} />
-            {options[key]}
+            {t(options[key])}
           </label>
         ))}
       </div>
@@ -152,20 +158,20 @@ export function WageListing({ companyId }: { companyId: string }) {
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(230px,1fr)]">
       <div className={`${card} min-w-0`}>
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
-          <h2 className="font-semibold">Listing Information</h2>
-          {valid && <span className="text-xs text-muted-foreground">Period {dateLabel(effectiveStart)} – {dateLabel(end)}</span>}
+          <h2 className="font-semibold">{t("Listing Information")}</h2>
+          {valid && <span className="text-xs text-muted-foreground">{t("Period {start} – {end}",{start:dateLabel(effectiveStart),end:dateLabel(end)})}</span>}
         </header>
-        {!valid ? <p role="alert" className="p-4">Choose a valid date range of up to 361 days.</p> :
-          summary.isPending ? <p role="status" className="p-4">Loading worked hours…</p> :
+        {!valid ? <p role="alert" className="p-4">{t("Choose a valid date range of up to 361 days.")}</p> :
+          summary.isPending ? <p role="status" className="p-4">{t("Loading worked hours…")}</p> :
           summary.error ? <p role="alert" className="p-4 text-danger">{summary.error.message}</p> :
           <>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[555px] text-left text-sm">
                 <thead className="bg-surface-2 text-xs uppercase tracking-wide text-muted-foreground"><tr>
-                  {["Employee", "Workplace", "Hours", "Supplement", "Total"].map(label => <th scope="col" key={label} className="p-3">{label}</th>)}
+                  {["Employee", "Workplace", "Hours", "Supplement", "Total"].map(label => <th scope="col" key={label} className="p-3">{t(label)}</th>)}
                 </tr></thead>
                 <tbody>{rows.slice(currentPage * 25, (currentPage + 1) * 25).map(([key, row]) => {
-                  const name = employees.get(row.staffId)?.name ?? "Employee unavailable";
+                  const name = employees.get(row.staffId)?.name ?? t("Employee unavailable");
                   const override = rates.get(row.staffId) ?? employees.get(row.staffId)?.hourly_rate ?? undefined;
                   const rate = override ?? summary.data.base;
                   const supplement = row.supplement + row.premiumHours * (rate ?? 0);
@@ -177,37 +183,37 @@ export function WageListing({ companyId }: { companyId: string }) {
                         <div className="mt-2 space-y-2">
                           <RateForm key={`${start}-${end}-${override}`} companyId={companyId} staffId={row.staffId} start={start} end={end} rate={override} />
                           {row.jobs.map(job => <button key={job.job_id} type="button" className="flex items-center gap-1 text-left text-xs text-primary underline"
-                            onClick={() => setEditingJob(job)}><SlidersHorizontal className="size-3 shrink-0" />{job.title} · {job.work_type ?? "Unclassified"}</button>)}
+                            onClick={() => setEditingJob(job)}><SlidersHorizontal className="size-3 shrink-0" />{job.title} · {workTypes.includes(job.work_type ?? "Unclassified") ? t(job.work_type ?? "Unclassified") : job.work_type}</button>)}
                         </div>
                       </details>
-                      {absences.map(a => <p key={a.id} className="mt-1 text-xs text-warning-strong">{absenceTypeLabel(a.absence_type)} · {absenceDate(a.start_date < effectiveStart ? effectiveStart : a.start_date)} – {absenceDate(a.end_date > end ? end : a.end_date)}</p>)}
+                      {absences.map(a => <p key={a.id} className="mt-1 text-xs text-warning-strong">{Object.hasOwn(absenceTypes,a.absence_type) ? t(absenceTypeLabel(a.absence_type)) : a.absence_type} · {absenceDate(a.start_date < effectiveStart ? effectiveStart : a.start_date)} – {absenceDate(a.end_date > end ? end : a.end_date)}</p>)}
                     </td>
                     <td className="p-3">{row.workplace ?? "—"}</td>
                     <td className="p-3 tabular-nums">{hoursFormat.format(row.hours)}h
-                      {row.jobs.some(job => job.status !== "completed") && <p className="text-xs text-muted-foreground">Includes cancelled tasks</p>}
+                      {row.jobs.some(job => job.status !== "completed") && <p className="text-xs text-muted-foreground">{t("Includes cancelled tasks")}</p>}
                     </td>
                     <td className="p-3 tabular-nums">{supplement ? <span className="rounded bg-success-soft px-2 py-1 text-success-strong">+{money.format(supplement)}</span> : "—"}</td>
-                    <td className="p-3 font-semibold tabular-nums">{rate === null && row.hours > 0 ? "Rate required" : money.format(row.hours * (rate ?? 0) + supplement)}</td>
+                    <td className="p-3 font-semibold tabular-nums">{rate === null && row.hours > 0 ? t("Rate required") : money.format(row.hours * (rate ?? 0) + supplement)}</td>
                   </tr>;
                 })}</tbody>
               </table>
             </div>
-            {!rows.length && <p className="p-8 text-center text-sm text-muted-foreground">No records in this period. Enable empty values to set employee rates.</p>}
+            {!rows.length && <p className="p-8 text-center text-sm text-muted-foreground">{t("No records in this period. Enable empty values to set employee rates.")}</p>}
             {rows.length > 25 && <footer className="flex justify-end gap-2 p-3">
-              <Button variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</Button>
-              <Button variant="outline" disabled={(currentPage + 1) * 25 >= rows.length} onClick={() => setPage(currentPage + 1)}>Next</Button>
+              <Button variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{t("Previous")}</Button>
+              <Button variant="outline" disabled={(currentPage + 1) * 25 >= rows.length} onClick={() => setPage(currentPage + 1)}>{t("Next")}</Button>
             </footer>}
-            <p className="border-t border-border p-4 text-xs text-muted-foreground">Totals use completed check-ins, the employee rate or company base rate, the highest applicable premium, and selected fixed supplements. Overtime is counted per London Monday–Sunday week. Cancelled tasks contribute zero hours. Approved absences are informational.</p>
+            <p className="border-t border-border p-4 text-xs text-muted-foreground">{t("Totals use completed check-ins, the employee rate or company base rate, the highest applicable premium, and selected fixed supplements. Overtime is counted per London Monday–Sunday week. Cancelled tasks contribute zero hours. Approved absences are informational.")}</p>
           </>}
       </div>
-      <aside className={`${card} space-y-4 p-4`} aria-label="Work type filters">
-        <header className="flex items-center justify-between gap-2"><h2 className="font-semibold">Show work types</h2>
-          <Button variant="link" size="sm" onClick={() => setSelectedTypes(workTypes)}>Select all</Button></header>
+      <aside className={`${card} space-y-4 p-4`} aria-label={t("Work type filters")}>
+        <header className="flex items-center justify-between gap-2"><h2 className="font-semibold">{t("Show work types")}</h2>
+          <Button variant="link" size="sm" onClick={() => setSelectedTypes(workTypes)}>{t("Select all")}</Button></header>
         <div className="space-y-3">{workTypes.map(type => <label key={type} className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-primary" checked={selectedTypes.includes(type)}
-            onChange={event => setSelectedTypes(current => event.target.checked ? [...current, type] : current.filter(value => value !== type))} />{type}
+            onChange={event => setSelectedTypes(current => event.target.checked ? [...current, type] : current.filter(value => value !== type))} />{t(type)}
         </label>)}</div>
-        <Button className="w-full bg-ink text-ink-foreground hover:bg-ink/90" onClick={() => { setAppliedTypes(selectedTypes); setPage(0); }}>Apply filters</Button>
+        <Button className="w-full bg-ink text-ink-foreground hover:bg-ink/90" onClick={() => { setAppliedTypes(selectedTypes); setPage(0); }}>{t("Apply filters")}</Button>
       </aside>
     </div>
     {editingJob && <JobDetails companyId={companyId} job={editingJob} close={() => setEditingJob(null)} />}
@@ -215,6 +221,8 @@ export function WageListing({ companyId }: { companyId: string }) {
 }
 
 function RateForm({ companyId, staffId, start, end, rate }: { companyId: string; staffId: string; start: string; end: string; rate?: number | undefined }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?:WageListingValues) => translateWageListing(locale,key,values);
   const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: async (hourlyRate: number) => {
@@ -230,15 +238,17 @@ function RateForm({ companyId, staffId, start, end, rate }: { companyId: string;
     save.mutate(Number(new FormData(event.currentTarget).get("rate")));
   }
   return <form onSubmit={submit} className="space-y-1">
-    <label className="block text-xs">Employee rate override (GBP)
+    <label className="block text-xs">{t("Employee rate override (GBP)")}
       <input className={`${field} mt-1 block w-24`} name="rate" type="number" required min="0" max="99999999.99" step="0.01" defaultValue={rate ?? ""} />
     </label>
-    <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>Save rate</Button>
+    <Button type="submit" size="sm" variant="outline" disabled={save.isPending}>{t("Save rate")}</Button>
     {save.error && <p role="alert" className="text-xs text-danger">{save.error.message}</p>}
   </form>;
 }
 
 function JobDetails({ companyId, job, close }: { companyId: string; job: Job; close: () => void }) {
+  const { locale } = useOwnerLocale();
+  const t = (key:string, values?:WageListingValues) => translateWageListing(locale,key,values);
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: ["job-wage-details", companyId, job.job_id],
@@ -268,23 +278,23 @@ function JobDetails({ companyId, job, close }: { companyId: string; job: Job; cl
     },
   });
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) close(); }}>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{job.title}</DialogTitle><DialogDescription>Work type and fixed GBP supplements assigned to this job.</DialogDescription></DialogHeader>
-      {detail.isPending ? <p>Loading job details…</p> : detail.error ? <p role="alert">{detail.error.message}</p> :
+    <DialogContent lang={locale} className="max-h-[90dvh] overflow-y-auto">
+      <DialogHeader><DialogTitle>{job.title}</DialogTitle><DialogDescription>{t("Work type and fixed GBP supplements assigned to this job.")}</DialogDescription></DialogHeader>
+      {detail.isPending ? <p>{t("Loading job details…")}</p> : detail.error ? <p role="alert">{detail.error.message}</p> :
         <form className="space-y-3" onSubmit={event => { event.preventDefault(); save.mutate(new FormData(event.currentTarget)); }}>
-          <label className="grid gap-1 text-sm">Work type
+          <label className="grid gap-1 text-sm">{t("Work type")}
             <select className={field} name="work_type" defaultValue={detail.data?.work_type ?? ""}>
-              <option value="">Unclassified</option>{workTypes.filter(type => type !== "Unclassified").map(type => <option key={type}>{type}</option>)}
+              <option value="">{t("Unclassified")}</option>{workTypes.filter(type => type !== "Unclassified").map(type => <option key={type} value={type}>{t(type)}</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="is_excluded" defaultChecked={detail.data?.is_excluded ?? false} /> Exclude from the default listing</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="is_excluded" defaultChecked={detail.data?.is_excluded ?? false} /> {t("Exclude from the default listing")}</label>
           <div className="grid gap-3 sm:grid-cols-2">
-            {supplements.map(kind => <label key={kind} className="grid gap-1 text-sm capitalize">{kind} (GBP)
+            {supplements.map(kind => <label key={kind} className="grid gap-1 text-sm capitalize">{t({periodic:"Periodic supplement (GBP)",overtime:"Overtime supplement (GBP)",personal:"Personal supplement (GBP)",special:"Special supplement (GBP)"}[kind])}
               <input name={kind} className={field} type="number" min="0" max="99999999.99" step="0.01" required defaultValue={detail.data?.[kind] ?? 0} />
             </label>)}
           </div>
           {save.error && <p role="alert" className="text-sm text-danger">{save.error.message}</p>}
-          <Button type="submit" disabled={save.isPending}>Save job details</Button>
+          <Button type="submit" disabled={save.isPending}>{t("Save job details")}</Button>
         </form>}
     </DialogContent>
   </Dialog>;

@@ -1,3 +1,5 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateStaffCalendar, type StaffCalendarValues } from "@/lib/owner-staff-calendar-messages";
 import { LIMIT_MESSAGE } from "@/lib/subscriptions";
 import { useSubscription } from "./SubscriptionProvider";
 import { useState, type ReactNode } from "react";
@@ -38,6 +40,8 @@ export function RecordsPage(props: RecordsProps) {
 }
 
 function RecordsContent({ kind, search, onSearch, archived, navigation }: RecordsProps) {
+  const { locale } = useOwnerLocale();
+  const t = (key: string, values?: StaffCalendarValues) => kind === "staff" ? translateStaffCalendar(locale,key,values) : key;
   const subscription = useSubscription();
   const { data } = useSuspenseQuery(adminRecordsOptions);
   const queryClient = useQueryClient();
@@ -103,10 +107,10 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
         if (!employee.profile_id) {
           try {
             const result = await inviteEmployee(employee.id);
-            if (result.status === "email_unconfigured") toast.info("Invitation pending. " + (result.detail ?? "Check the Zoho SMTP configuration."));
-            if (result.status === "sent") toast.success("Employee invitation emailed.");
+            if (result.status === "email_unconfigured") toast.info(t("Invitation pending.") + " " + (result.detail ?? t("Check the Zoho SMTP configuration.")));
+            if (result.status === "sent") toast.success(t("Employee invitation emailed."));
           } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Invitation failed. Retry from Employees.");
+            toast.error(error instanceof Error ? error.message : t("Invitation failed. Retry from Employees."));
           }
         }
         return employee;
@@ -121,9 +125,9 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
       setOpen(false);
       setEditingId(null);
       setForm({});
-      toast.success(`${configItem.singular} ${editingId ? "updated" : "added"}`);
+      toast.success(t(`${configItem.singular} ${editingId ? "updated" : "added"}`));
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => toast.error(t(error.message)),
   });
 
   const remove = useMutation({
@@ -135,9 +139,9 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
     onSuccess: async () => {
       await invalidateRecords();
       setDeleteTarget(null);
-      toast.success(`${configItem.singular} deleted`);
+      toast.success(t(`${configItem.singular} deleted`));
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => toast.error(t(error.message)),
   });
 
   async function startCreate() {
@@ -166,14 +170,14 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
     ? String((deleteTarget as unknown as Record<string, unknown>)["name"] ?? configItem.singular.toLowerCase())
     : "";
 
-  return <div className="space-y-6">
+  return <div lang={kind === "staff" ? locale : undefined} className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <div><h1 className="text-[28px] font-bold">{configItem.title}</h1><p className="mt-1 text-sm text-muted-foreground">{records.length} {kind === "customers" ? "customers" : kind === "staff" ? "staff members" : "materials"}</p></div>
-      <Button onClick={startCreate} className="rounded-xl"><Plus />{kind === "staff" ? "Add employee" : `Add ${configItem.singular}`}</Button>
+      <div><h1 className="text-[28px] font-bold">{t(configItem.title)}</h1><p className="mt-1 text-sm text-muted-foreground">{kind === "staff" ? t("{count} staff members",{count:new Intl.NumberFormat(locale).format(records.length)}) : `${records.length} ${kind === "customers" ? "customers" : "materials"}`}</p></div>
+      <Button onClick={startCreate} className="rounded-xl"><Plus />{kind === "staff" ? t("Add employee") : `Add ${configItem.singular}`}</Button>
     </div>
     {navigation}
     {kind === "staff" && !archived && <InviteEmployee employees={data.staff} refresh={invalidateRecords} />}
-    <div className="relative max-w-sm"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label={`Search ${kind}`} placeholder={`Search ${kind}…`} value={search} onChange={e => onSearch(e.target.value)} className="rounded-xl bg-card pl-9" /></div>
+    <div className="relative max-w-sm"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label={kind === "staff" ? t("Search staff…") : `Search ${kind}`} placeholder={t(`Search ${kind}…`)} value={search} onChange={e => onSearch(e.target.value)} className="rounded-xl bg-card pl-9" /></div>
     {kind === "staff" ? (ownerContext.isError ? <p role="alert">{ownerContext.error.message}</p> : ownerContext.data &&
       <EmployeeTable key={`${Boolean(archived)}:${search}`} companyId={ownerContext.data.companyId}
         rows={data.staff.filter(employee => employee.is_active !== Boolean(archived) && visibleIds.has(employee.id))}
@@ -195,39 +199,39 @@ function RecordsContent({ kind, search, onSearch, archived, navigation }: Record
 
     <Dialog open={open} onOpenChange={value => { if (!save.isPending) setOpen(value); }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl bg-card">
-        <DialogHeader><DialogTitle>{editingId ? `Edit ${configItem.singular}` : `Add ${configItem.singular}`}</DialogTitle><DialogDescription className="sr-only">{configItem.singular} details</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{kind === "staff" ? t(editingId ? "Edit employee" : "Add employee") : editingId ? `Edit ${configItem.singular}` : `Add ${configItem.singular}`}</DialogTitle><DialogDescription className="sr-only">{t(`${configItem.singular} details`)}</DialogDescription></DialogHeader>
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); save.mutate(); }}>
-          {configItem.fields.map(field => <div key={field} className="space-y-2"><Label htmlFor={`record-${field}`} className="capitalize">{field === "weekly_hours" ? "Weekly hours" : field === "hourly_rate" ? "Hourly rate (£)" : kind === "staff" && field === "name" ? "Full name" : field}{field === "name" && " *"}</Label><Input id={`record-${field}`} type={field === "email" ? "email" : field === "quantity" || field === "weekly_hours" || field === "hourly_rate" ? "number" : field === "phone" ? "tel" : "text"} min={field === "quantity" || field === "weekly_hours" || field === "hourly_rate" ? 0 : undefined} max={field === "weekly_hours" ? 168 : undefined} step={field === "weekly_hours" || field === "hourly_rate" ? "0.01" : field === "quantity" ? "any" : undefined} required={field === "name" || field === "quantity" || (kind === "staff" && field === "email")} value={form[field] ?? (field === "quantity" ? "0" : "")} onChange={event => setForm(previous => ({ ...previous, [field]: event.target.value }))} className="rounded-xl" /></div>)}
+          {configItem.fields.map(field => <div key={field} className="space-y-2"><Label htmlFor={`record-${field}`} className="capitalize">{t(field === "weekly_hours" ? "Weekly hours" : field === "hourly_rate" ? "Hourly rate (£)" : kind === "staff" ? ({name:"Full name",email:"Email",phone:"Phone",role:"Role"} as Record<string,string>)[field] ?? field : field)}{field === "name" && " *"}</Label><Input id={`record-${field}`} type={field === "email" ? "email" : field === "quantity" || field === "weekly_hours" || field === "hourly_rate" ? "number" : field === "phone" ? "tel" : "text"} min={field === "quantity" || field === "weekly_hours" || field === "hourly_rate" ? 0 : undefined} max={field === "weekly_hours" ? 168 : undefined} step={field === "weekly_hours" || field === "hourly_rate" ? "0.01" : field === "quantity" ? "any" : undefined} required={field === "name" || field === "quantity" || (kind === "staff" && field === "email")} value={form[field] ?? (field === "quantity" ? "0" : "")} onChange={event => setForm(previous => ({ ...previous, [field]: event.target.value }))} className="rounded-xl" /></div>)}
           {kind === "staff" && <div className="space-y-2">
-            <Label htmlFor="record-assignment">Assigned client site</Label>
+            <Label htmlFor="record-assignment">{t("Assigned client site")}</Label>
             <select id="record-assignment" value={form["assigned_client_id"] ?? ""}
               onChange={event => setForm(previous => ({ ...previous, assigned_client_id: event.target.value }))}
               className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm">
-              <option value="">Unassigned</option>
+              <option value="">{t("Unassigned")}</option>
               {data.clients.filter(client => !client.is_archived || client.id === form["assigned_client_id"]).map(client =>
                 <option key={client.id} value={client.id}>{[client.name, client.address].filter(Boolean).join(" · ")}</option>)}
             </select>
           </div>}
           {kind === "staff" && editingId && <div className="space-y-2">
-            <Label htmlFor="record-profile">Cleaner login</Label>
+            <Label htmlFor="record-profile">{t("Cleaner login")}</Label>
             <select id="record-profile" value={form["profile_id"] ?? ""} onChange={event => setForm(previous => ({ ...previous, profile_id: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary">
-              <option value="">Not linked</option>
+              <option value="">{t("Not linked")}</option>
               {cleanerProfiles.data?.map(profile => <option key={profile.id} value={profile.id}>{profile.full_name}</option>)}
             </select>
-            {cleanerProfiles.isError && <p role="alert" className="text-sm text-danger">Couldn't load cleaner accounts: {(cleanerProfiles.error as Error).message}</p>}
+            {cleanerProfiles.isError && <p role="alert" className="text-sm text-danger">{t("Couldn't load cleaner accounts:")} {(cleanerProfiles.error as Error).message}</p>}
           </div>}
-          {save.isError && <p role="alert" className="text-sm text-danger">{save.error.message}</p>}
-          <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={save.isPending} onClick={() => setOpen(false)} className="rounded-xl">Cancel</Button><Button disabled={save.isPending} className="rounded-xl">{save.isPending ? "Saving…" : editingId ? "Save changes" : `Save ${configItem.singular.toLowerCase()}`}</Button></div>
+          {save.isError && <p role="alert" className="text-sm text-danger">{t(save.error.message)}</p>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={save.isPending} onClick={() => setOpen(false)} className="rounded-xl">{t("Cancel")}</Button><Button disabled={save.isPending} className="rounded-xl">{t(save.isPending ? "Saving…" : editingId ? "Save changes" : `Save ${configItem.singular.toLowerCase()}`)}</Button></div>
         </form>
       </DialogContent>
     </Dialog>
 
     <Dialog open={Boolean(deleteTarget)} onOpenChange={value => { if (!value && !remove.isPending) setDeleteTarget(null); }}>
       <DialogContent className="w-[calc(100%-2rem)] rounded-xl bg-card">
-        <DialogHeader><DialogTitle>Delete {configItem.singular}?</DialogTitle><DialogDescription>Delete “{deleteName}” from this workspace? This action cannot be undone.</DialogDescription></DialogHeader>
-        {kind !== "materials" && <p className="text-sm text-muted-foreground">Records linked to existing jobs cannot be deleted until those jobs are reassigned or removed.</p>}
+        <DialogHeader><DialogTitle>{kind === "staff" ? t("Delete employee?") : `Delete ${configItem.singular}?`}</DialogTitle><DialogDescription>{kind === "staff" ? t("Delete “{name}” from this workspace? This action cannot be undone.",{name:deleteName}) : `Delete “${deleteName}” from this workspace? This action cannot be undone.`}</DialogDescription></DialogHeader>
+        {kind !== "materials" && <p className="text-sm text-muted-foreground">{t("Records linked to existing jobs cannot be deleted until those jobs are reassigned or removed.")}</p>}
         {remove.isError && <p role="alert" className="text-sm text-danger">{remove.error.message}</p>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)} className="rounded-xl">Cancel</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => { if (deleteTarget) remove.mutate(deleteTarget.id); }} className="rounded-xl">{remove.isPending ? "Deleting…" : "Delete"}</Button></div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={remove.isPending} onClick={() => setDeleteTarget(null)} className="rounded-xl">{t("Cancel")}</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => { if (deleteTarget) remove.mutate(deleteTarget.id); }} className="rounded-xl">{t(remove.isPending ? "Deleting…" : "Delete")}</Button></div>
       </DialogContent>
     </Dialog>
   </div>;

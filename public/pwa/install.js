@@ -31,6 +31,29 @@
   standalone.addEventListener?.("change", refresh);
 
   class InstallGuide extends HTMLElement {
+    static observedAttributes = ["data-install-copy"];
+
+    attributeChangedCallback() {
+      this.refreshCopy();
+    }
+
+    refreshCopy() {
+      if (!["cleaner", "owner"].includes(this.dataset.portal) || !this.defaultApple) return;
+      let copy;
+      try { copy = JSON.parse(this.dataset.installCopy || "null"); } catch {}
+      const root = this.shadowRoot;
+      const guide = root.querySelector(".guide");
+      const appleText = root.querySelector(".apple");
+      const label = (key, fallback) => typeof copy?.[key] === "string" ? copy[key] : fallback;
+      guide.setAttribute("aria-label", label("title", "Install CleanMa"));
+      root.querySelector(".install").textContent = label("install", "Install app");
+      root.querySelector(".close").setAttribute("aria-label", label("dismiss", "Dismiss installation guide"));
+      if (copy?.locale && typeof copy.locale === "string") guide.lang = copy.locale;
+      else guide.removeAttribute("lang");
+      if (typeof copy?.apple === "string") appleText.textContent = copy.apple;
+      else appleText.replaceChildren(...Array.from(this.defaultApple.childNodes, node => node.cloneNode(true)));
+    }
+
     connectedCallback() {
       if (this.shadowRoot) return;
       const root = this.attachShadow({mode: "open"});
@@ -58,6 +81,8 @@
           </div>
           <button class="close" type="button" aria-label="Dismiss installation guide">×</button>
         </aside>`;
+      this.defaultApple = root.querySelector(".apple").cloneNode(true);
+      this.refreshCopy();
       this.key = "cleanma.install.dismissed." + this.dataset.portal;
       try { this.dismissed = sessionStorage.getItem(this.key) === "1"; } catch {}
       root.querySelector(".close").onclick = () => this.dismiss();

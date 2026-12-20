@@ -1,3 +1,4 @@
+import { useFinanceText } from "./OwnerFinanceLocale";
 import {useEffect, useState} from 'react';
 import {paymentApi} from '@/lib/payment-api';
 import {Button} from '@/components/ui/button';
@@ -23,16 +24,18 @@ const errorText = (error: unknown) => error instanceof Error ? messages[error.me
 export type StripeReadiness = 'unknown' | 'not-connected' | 'needs-onboarding' | 'ready';
 
 export function StripeSetupNotice({ readiness }: { readiness: StripeReadiness }) {
+  const t = useFinanceText();
   if (readiness !== 'not-connected' && readiness !== 'needs-onboarding') return null;
   return <div className="space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-sm">
-    <p role="status">{readiness === 'not-connected'
+    <p role="status">{t(readiness === 'not-connected'
       ? 'Connect your cleaning company’s Stripe account to create a checkout link.'
-      : 'Finish setting up your connected Stripe account and enable card payments before creating a link.'}</p>
-    <a className="inline-block font-semibold text-primary underline" href="#payment-connections">Go to Stripe connection</a>
+      : 'Finish setting up your connected Stripe account and enable card payments before creating a link.')}</p>
+    <a className="inline-block font-semibold text-primary underline" href="#payment-connections">{t("Go to Stripe connection")}</a>
   </div>;
 }
 
 export function PaymentConnections({ onStripeReadiness }: { onStripeReadiness?: (status: StripeReadiness) => void } = {}) {
+  const t = useFinanceText();
   const [rows, setRows] = useState<Connection[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -87,34 +90,34 @@ export function PaymentConnections({ onStripeReadiness }: { onStripeReadiness?: 
 
   return <section id="payment-connections" tabIndex={-1} aria-labelledby="payment-connections-title" className="scroll-mt-24 space-y-4 rounded-xl border border-border bg-card p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 id="payment-connections-title" className="font-semibold">Payment &amp; Accounting Connections</h3>
-      <Button type="button" variant="ghost" disabled={loading || !!busy} onClick={() => void refreshStatus()}>Check status</Button>
+      <h3 id="payment-connections-title" className="font-semibold">{t("Payment & Accounting Connections")}</h3>
+      <Button type="button" variant="ghost" disabled={loading || !!busy} onClick={() => void refreshStatus()}>{t("Check status")}</Button>
     </div>
     {['stripe', 'xero'].map(provider => {
       const row = rows.find(connection => connection.provider === provider);
       const stripe = provider === 'stripe';
       const status = loading ? 'Checking connection…' : !row?.connected ? 'Not connected' : stripe
         ? 'Connected'
-        : row.account_id ? 'Connected · ' + row.account_id : 'Authorised · tenant selection required';
+        : 'Authorised · tenant selection required';
       return <div key={provider} className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm">
           <strong>{stripe ? 'Stripe Connect Standard' : 'Xero'}</strong>
-          <p className="text-muted-foreground" role="status">{status}</p>
+          <p className="text-muted-foreground" role="status">{!loading && !stripe && row?.connected && row.account_id ? <>{t("Connected")} · {row.account_id}</> : t(status)}</p>
           {stripe && row?.account_id && <p className="text-xs text-muted-foreground">{row.account_id}</p>}
-          {stripe && row?.status_unavailable && <p className="text-xs text-muted-foreground">Could not check payment readiness with Stripe.</p>}
+          {stripe && row?.status_unavailable && <p className="text-xs text-muted-foreground">{t("Could not check payment readiness with Stripe.")}</p>}
           {stripe && row?.connected && !row.status_unavailable && <p className="text-xs text-muted-foreground">
-            Card payments: {row.charges_enabled && row.card_payments_active ? 'enabled' : 'not enabled'} · Details: {row.details_submitted ? 'submitted' : 'required'} · Payouts: {row.payouts_enabled ? 'enabled' : 'not enabled'}
+            {t("Card payments: {cards} · Details: {details} · Payouts: {payouts}", {cards:t(row.charges_enabled && row.card_payments_active ? "enabled" : "not enabled"),details:t(row.details_submitted ? "submitted" : "required"),payouts:t(row.payouts_enabled ? "enabled" : "not enabled")})}
           </p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={loading || !!busy} onClick={() => void open(provider)}>
-            {busy === provider ? 'Opening…' : stripe ? row?.connected ? 'Reconnect Stripe' : 'Connect Stripe' : 'Connect Xero'}
+            {t(busy === provider ? 'Opening…' : stripe ? row?.connected ? 'Reconnect Stripe' : 'Connect Stripe' : 'Connect Xero')}
           </Button>
         </div>
       </div>;
     })}
-    <p className="text-xs text-muted-foreground">Stripe collection links retain a 1% CleanMa platform fee; Stripe processing fees are separate. Xero authorisation stores credentials for future accounting sync; it does not send invoices automatically.</p>
-    {returnNotice && <p role="status" className="text-sm">{returnNotice}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <p className="text-xs text-muted-foreground">{t("Stripe collection links retain a 1% CleanMa platform fee; Stripe processing fees are separate. Xero authorisation stores credentials for future accounting sync; it does not send invoices automatically.")}</p>
+    {returnNotice && <p role="status" className="text-sm">{t(returnNotice)}</p>}
+    {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
   </section>;
 }

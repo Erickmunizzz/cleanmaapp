@@ -1,6 +1,9 @@
 import {authTimeout} from '@/lib/auth-timeout';
 import {roleDestination} from '@/lib/role-destination';
 import {ownerLanding,ownerSignupKey,ownerSignupParameters} from '@/lib/owner-signup';
+import { OwnerLocalePicker, useOwnerLocale } from "@/components/admin/OwnerLocale";
+import { translateOwnerAuth } from "@/lib/owner-auth-messages";
+import { CleanerLocalePicker, useCleanerLocale } from "@/funcionario/CleanerLocale";
 import { PasswordRecoveryLink } from '@/components/auth/PasswordRecovery';
 import {AuthLegalFooter} from '@/components/legal/LegalDocuments';
 import {useEffect,useState} from 'react';
@@ -9,6 +12,12 @@ import {supabase} from '@/integrations/supabase/client';
 const input = "h-10 w-full rounded-xl border border-border bg-card px-3 text-[13.5px] outline-none focus:border-primary";
 
 export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
+  const cleaner = useCleanerLocale();
+  const owner = useOwnerLocale();
+  const locale = role === "cleaner" ? cleaner.locale : owner.locale;
+  const t = (text: string) => role === "cleaner"
+    ? (text === "Email ou senha incorretos" && cleaner.locale.startsWith("en-") ? "Incorrect email or password." : cleaner.t(text))
+    : translateOwnerAuth(owner.locale, text);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [remember,setRemember]=useState(true);
@@ -38,30 +47,31 @@ export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
         ? supabase.auth.signInWithPassword({email:email.trim(),password})
         : supabase.auth.signUp({email:email.trim(),password,options}));
       if(res.error){if(res.error.code==='invalid_credentials')throw Error('Email ou senha incorretos');throw res.error;}
-      if(!res.data.session){toast.success('Check your email to confirm your account.');return;}
+      if(!res.data.session){toast.success(t('Check your email to confirm your account.'));return;}
       if(!await finishSignIn(role))throw Error('Your account does not have an active workspace profile.');
     }catch(e){setError(authError(e));}finally{setBusy(false)}
   }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <form lang={locale} onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-3">
-          <img src="/cleanma-logo.png" alt="CleanMa logo" className="h-8 w-12 shrink-0 rounded object-contain" />
-          <div className="text-[17px] font-bold tracking-tight">{mode === "signin" ? (role==='owner'?"Owner sign in":"Cleaner sign in") : "Create account"}</div>
+          <img src="/cleanma-logo.png" alt={role === "owner" ? t("CleanMa logo") : "CleanMa logo"} className="h-8 w-12 shrink-0 rounded object-contain" />
+          <div className="text-[17px] font-bold tracking-tight">{mode === "signin" ? t(role === "owner" ? "Owner sign in" : "Cleaner sign in") : t("Create account")}</div>
         </div>
-        {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-        <input className={input} type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input className={input} type="password" required minLength={6} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>Remember me</label>
+        {role === "cleaner" ? <CleanerLocalePicker /> : <OwnerLocalePicker />}
+        {error&&<p role="alert" className="text-sm text-destructive">{t(error)}</p>}
+        <input className={input} type="email" required placeholder={t("Email")} aria-label={role === "owner" ? t("Email") : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className={input} type="password" required minLength={6} placeholder={t("Password")} aria-label={role === "owner" ? t("Password") : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{t("Remember me")}</label>
         <button disabled={busy} className="h-10 w-full rounded-xl bg-primary text-[13.5px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
-          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
+          {busy ? t("Please wait…") : mode === "signin" ? t("Sign in") : t("Create account")}
         </button>
         {mode==='signin' && <PasswordRecoveryLink role={role} />}
         {(role==='owner'||(typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('invite')))&&<button type="button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="w-full text-[12.5px] text-muted-foreground hover:text-foreground">
-          {mode === "signin" ? "No account yet? Create one" : "Already have an account? Sign in"}
+          {mode === "signin" ? t("No account yet? Create one") : t("Already have an account? Sign in")}
         </button>}
-        <AuthLegalFooter />
+        <div lang="en-GB"><AuthLegalFooter /></div>
       </form>
     </div>
   );
