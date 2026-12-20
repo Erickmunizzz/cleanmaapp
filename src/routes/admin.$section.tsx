@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { createFileRoute } from "@tanstack/react-router";
 import { findAdminNavItem } from "@/lib/admin-nav";
 import { OperationsSection } from "@/components/admin/OperationsSection";
@@ -19,8 +20,9 @@ export const Route = createFileRoute("/admin/$section")({
 });
 
 function SectionPage() {
+  const { t, locale } = useOwnerLocale();
   const { section } = Route.useParams();
   const item = findAdminNavItem(section);
-  if (!item) return <h1 className="text-xl font-semibold">Page not found</h1>;
-  return <OperationsSection section={section} label={item.label} />;
+  if (!item) return <h1 lang={locale} className="text-xl font-semibold">{t("Page not found")}</h1>;
+  return <OperationsSection section={section} label={t(item.label)} />;
 }
