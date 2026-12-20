@@ -1,5 +1,7 @@
 import { catalog, db, env, json, stripe, verifySignature } from '../server/payments.mjs';
 
+import { reconcileAddonSubscription, reconcileExpiredAddonCheckout } from '../server/addon-billing.mjs';
+
 export const config = { api: { bodyParser: false } };
 
 const subscriptionEvents = new Set([
@@ -73,6 +75,10 @@ export default async function handler(req, res) {
     // A Connect merchant's client payments do not control its CleanMa entitlement.
     if (event?.account) return reply(res);
     const object = event?.data?.object;
+    if (event.type === 'checkout.session.expired' && object?.metadata?.cleanma_addon_claim_id) {
+      await reconcileExpiredAddonCheckout(event);
+      return reply(res);
+    }
     const id = subscriptionId(event?.type, object);
     if (!id) return reply(res); // Includes ordinary one-off invoices.
     if (!stripeId(event.id, 'evt_') || !Number.isSafeInteger(event.created) || event.created <= 0) {
@@ -82,6 +88,10 @@ export default async function handler(req, res) {
     // Re-fetch canonical Stripe state rather than trusting a possibly stale event snapshot.
     const observedAt = new Date().toISOString();
     const sub = await stripe('subscriptions/' + id + '?expand%5B%5D=latest_invoice');
+    if (sub.metadata?.cleanma_addon_claim_id || sub.metadata?.cleanma_addon) {
+      await reconcileAddonSubscription(sub, event, id, observedAt);
+      return reply(res);
+    }
     const claimId = sub.metadata?.claim_id;
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(claimId || '')) return reply(res);
     const customerId = stripeId(sub.customer, 'cus_');
@@ -126,6 +136,7 @@ export default async function handler(req, res) {
       'CONFIGURATION_REQUIRED', 'PROVIDER_REQUEST_FAILED', 'INVALID_SUBSCRIPTION', 'UNRECOGNISED_PRICE',
       'UNKNOWN_SUBSCRIPTION_STATUS', 'MISSING_PAID_PERIOD', 'SUBSCRIPTION_CONFLICT', 'UNKNOWN_CHECKOUT',
       'INVALID_SUBSCRIPTION_SNAPSHOT', 'STRIPE_STATE_NOT_SETTLED',
+      'INVALID_ADDON_SNAPSHOT', 'INVALID_ADDON_INVOICE', 'INVALID_ADDON_SESSION', 'UNKNOWN_ADDON_CHECKOUT', 'ADDON_SUBSCRIPTION_CONFLICT',
     ];
     console.error('[CleanMa billing] Stripe webhook retry', {
       event: stripeId(event?.id, 'evt_'),
