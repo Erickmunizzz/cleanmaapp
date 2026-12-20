@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { createContext, useContext, useEffect, useState, type ReactNode, Suspense } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -52,8 +53,9 @@ export function AdminSessionProvider({ children }: { children: ReactNode }) {
 export const useAdminSession = () => useContext(SessionContext);
 export const useAdminAccount = () => useContext(AccountContext);
 export function AdminDataBoundary({ children }: { children: ReactNode }) {
+  const { t, locale } = useOwnerLocale();
   const session = useAdminSession();
-  if (session === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (!session) return <div className="space-y-4 py-12 text-center"><h1 className="text-xl font-semibold">Sign in to your workspace</h1><Button asChild className="rounded-xl"><Link to="/auth">Sign in</Link></Button></div>;
-  return <Suspense fallback={<p className="text-sm text-muted-foreground">Loading records…</p>}>{children}</Suspense>;
+  if (session === undefined) return <p lang={locale} className="text-sm text-muted-foreground">{t("Loading…")}</p>;
+  if (!session) return <div lang={locale} className="space-y-4 py-12 text-center"><h1 className="text-xl font-semibold">{t("Sign in to your workspace")}</h1><Button asChild className="rounded-xl"><Link to="/auth">{t("Sign in")}</Link></Button></div>;
+  return <Suspense fallback={<p lang={locale} className="text-sm text-muted-foreground">{t("Loading records…")}</p>}>{children}</Suspense>;
 }

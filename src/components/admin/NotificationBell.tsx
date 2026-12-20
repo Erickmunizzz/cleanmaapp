@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import {toast} from "sonner";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAdminSession } from "./AdminSession";
 
 export function NotificationBell() {
+  const { t, locale } = useOwnerLocale();
   const session = useAdminSession();
   // Remount on account changes so another account never inherits the open inbox.
   return session ? <Inbox key={session.user.id} userId={session.user.id} /> : null;
@@ -68,21 +70,21 @@ function Inbox({ userId }: { userId: string }) {
   }
   const failure = profile.error || count.error || list.error;
   return <Popover open={open} onOpenChange={value => { setOpen(value); if (value) { setPage(0); void client.invalidateQueries({ queryKey: key }); } }}>
-    <PopoverTrigger asChild><Button variant="ghost" size="icon" className="relative rounded-xl" aria-label={count.data === undefined ? "Notifications" : `Notifications, ${count.data} unread`}>
+    <PopoverTrigger asChild><Button variant="ghost" size="icon" className="relative rounded-xl" aria-label={count.data === undefined ? t("Notifications") : t("Notifications, unread: {n}", { n: count.data })}>
       <Bell className="size-5" />
       {(count.data ?? 0) > 0 && <span aria-live="polite" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">{count.data}</span>}
-      {failure && <span className="absolute right-0 top-0 text-xs text-destructive" aria-label="Notification loading error">!</span>}
+      {failure && <span className="absolute right-0 top-0 text-xs text-destructive" aria-label={t("Notification loading error")}>!</span>}
     </Button></PopoverTrigger>
-    <PopoverContent align="end" className="w-[min(380px,calc(100vw-24px))] rounded-xl p-0">
-      <h2 className="border-b border-border px-4 py-3 font-semibold">Notifications</h2>
+    <PopoverContent lang={locale} align="end" className="w-[min(380px,calc(100vw-24px))] rounded-xl p-0">
+      <h2 className="border-b border-border px-4 py-3 font-semibold">{t("Notifications")}</h2>
       {error && <p role="alert" className="px-4 py-2 text-sm text-destructive">{error}</p>}
-      {failure ? <p role="alert" className="p-4 text-sm text-destructive">{failure.message}</p> : profile.isPending || list.isPending ? <p className="p-4 text-sm">Loading notifications…</p> : <>
+      {failure ? <p role="alert" className="p-4 text-sm text-destructive">{failure.message}</p> : profile.isPending || list.isPending ? <p className="p-4 text-sm">{t("Loading notifications…")}</p> : <>
         <div className="max-h-[55dvh] overflow-y-auto">{list.data?.rows.map(item => <button key={item.id} type="button" disabled={pending !== null} onClick={() => { if (!item.is_read) void markRead(item.id); }} className={`block w-full border-b border-border px-4 py-3 text-left hover:bg-accent disabled:opacity-60 ${item.is_read ? "" : "bg-primary-soft"}`}>
-          <div className="text-sm font-semibold">{!item.is_read && <span className="mr-2 text-primary" aria-label="Unread">●</span>}{item.title}</div>
+          <div className="text-sm font-semibold">{!item.is_read && <span className="mr-2 text-primary" aria-label={t("Unread")}>●</span>}{item.title}</div>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">{item.message}</p>
           <time dateTime={item.created_at} className="mt-2 block text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString("en-GB")}</time>
-        </button>)}{!list.data?.rows.length && <p className="p-6 text-center text-sm text-muted-foreground">No notifications yet.</p>}</div>
-        <footer className="flex justify-between p-3"><Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Previous</Button><Button variant="ghost" size="sm" disabled={(page + 1) * size >= (list.data?.total ?? 0)} onClick={() => setPage(value => value + 1)}>Next</Button></footer>
+        </button>)}{!list.data?.rows.length && <p className="p-6 text-center text-sm text-muted-foreground">{t("No notifications yet.")}</p>}</div>
+        <footer className="flex justify-between p-3"><Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(value => value - 1)}>{t("Previous")}</Button><Button variant="ghost" size="sm" disabled={(page + 1) * size >= (list.data?.total ?? 0)} onClick={() => setPage(value => value + 1)}>{t("Next")}</Button></footer>
       </>}
     </PopoverContent>
   </Popover>;

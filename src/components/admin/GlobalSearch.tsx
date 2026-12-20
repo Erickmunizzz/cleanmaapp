@@ -1,3 +1,4 @@
+import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -18,6 +19,7 @@ function hrefFor(row: Omit<Result,"href">) {
   return `/admin/${section}?q=${encodeURIComponent(row.title)}`;
 }
 export function GlobalSearch() {
+  const { t, locale } = useOwnerLocale();
   const session = useAdminSession();
   const [query, setQuery] = useState("");
   const [term, setTerm] = useState("");
@@ -47,15 +49,15 @@ export function GlobalSearch() {
   useEffect(() => { if (open) document.getElementById(`search-option-${selected}`)?.scrollIntoView({ block: "nearest" }); }, [selected, open]);
   return <div ref={container} className="relative min-w-0 max-w-[640px] flex-1" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false); }}>
     <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-    <input ref={input} role="combobox" aria-autocomplete="list" aria-label="Search workspace (Ctrl or Command K)" aria-expanded={open} aria-controls="workspace-search-results" aria-activedescendant={open && !loading && matches.length ? `search-option-${selected}` : undefined} maxLength={120} value={query}
+    <input lang={locale} ref={input} role="combobox" aria-autocomplete="list" aria-label={t("Search workspace (Ctrl or Command K)")} aria-expanded={open} aria-controls="workspace-search-results" aria-activedescendant={open && !loading && matches.length ? `search-option-${selected}` : undefined} maxLength={120} value={query}
       onFocus={() => setOpen(true)} onChange={event => { setQuery(event.target.value); setActive(0); setOpen(true); }}
       onKeyDown={event => { if(event.key === "Escape") setOpen(false); if(event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive(n => Math.max(0,Math.min(matches.length-1,n+(event.key === "ArrowDown"?1:-1)))); } if(event.key === "Enter" && open && !loading && matches[selected]) {event.preventDefault(); window.location.assign(matches[selected].href);} }}
-      placeholder="Search customers, jobs, staff, settings…" className="h-10 w-full rounded-xl border border-transparent bg-surface-2 pl-10 pr-4 text-[13.5px] outline-none focus:border-primary focus:bg-card" />
+      placeholder={t("Search customers, jobs, staff, settings…")} className="h-10 w-full rounded-xl border border-transparent bg-surface-2 pl-10 pr-4 text-[13.5px] outline-none focus:border-primary focus:bg-card" />
     {open && <div className="absolute left-0 top-12 z-50 max-h-[65dvh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-xl">
-      {!query.trim() ? <p className="p-2 text-sm text-muted-foreground">Search your workspace · Ctrl / ⌘ K</p> : loading ? <p role="status" className="p-2 text-sm text-muted-foreground">Searching…</p> : <>
-        {results.isError && <p role="alert" className="p-2 text-sm text-destructive">Records could not be loaded. <button type="button" className="underline" onClick={() => void results.refetch()}>Try again</button></p>}
-        {!matches.length && !results.isError && <p role="status" className="p-2 text-sm text-muted-foreground">No results found.</p>}
-        <div id="workspace-search-results" role="listbox" aria-label="Search results">{matches.map((row,index) => <div key={`${row.category}-${row.id}`}>{(index===0 || matches[index-1]?.category!==row.category) && <h2 className="px-2 py-2 text-xs font-semibold text-muted-foreground">{row.category}</h2>}<a id={`search-option-${index}`} role="option" aria-selected={selected===index} href={row.href} onMouseEnter={()=>setActive(index)} className={`block rounded-lg p-2 text-sm focus:bg-secondary ${selected===index?"bg-secondary":"hover:bg-secondary"}`}><span className="block truncate font-medium">{row.title}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</a></div>)}</div>
+      {!query.trim() ? <p className="p-2 text-sm text-muted-foreground">{t("Search your workspace · Ctrl / ⌘ K")}</p> : loading ? <p role="status" className="p-2 text-sm text-muted-foreground">{t("Searching…")}</p> : <>
+        {results.isError && <p role="alert" className="p-2 text-sm text-destructive">{t("Records could not be loaded.")} <button type="button" className="underline" onClick={() => void results.refetch()}>{t("Try again")}</button></p>}
+        {!matches.length && !results.isError && <p role="status" className="p-2 text-sm text-muted-foreground">{t("No results found.")}</p>}
+        <div id="workspace-search-results" role="listbox" aria-label={t("Search results")}>{matches.map((row,index) => <div key={`${row.category}-${row.id}`}>{(index===0 || matches[index-1]?.category!==row.category) && <h2 className="px-2 py-2 text-xs font-semibold text-muted-foreground">{t(row.category)}</h2>}<a id={`search-option-${index}`} role="option" aria-selected={selected===index} href={row.href} onMouseEnter={()=>setActive(index)} className={`block rounded-lg p-2 text-sm focus:bg-secondary ${selected===index?"bg-secondary":"hover:bg-secondary"}`}><span className="block truncate font-medium">{row.title}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</a></div>)}</div>
       </>}
     </div>}
   </div>;
