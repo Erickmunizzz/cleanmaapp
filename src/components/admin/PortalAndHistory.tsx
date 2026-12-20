@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAdminSession } from "./AdminSession";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { ClientPortalBrandingSettings } from "./ClientPortalBrandingSettings";
+import { resolvePortalBranding } from "@/lib/client-portal-branding";
 const db = supabase as unknown as SupabaseClient;
 type Event = { id:string; created_at:string; entity:string; action:string; record_id:string; actor_id:string|null; changed_fields:string[] };
 type PortalLink = { id:string; client_id:string; token:string; expires_at:string; revoked_at:string|null };
@@ -27,10 +29,41 @@ export function ClientPortalAdmin(){
  const links=useQuery({queryKey:["client_portal_links",company.data],enabled:!!company.data,queryFn:async()=>{const r=await db.from("client_portal_links").select("id,client_id,token,expires_at,revoked_at").eq("company_id",company.data).order("created_at",{ascending:false}).order("id").limit(100);if(r.error)throw r.error;return r.data as PortalLink[];}});
  async function create(){setBusy(true);try{const r=await db.from("client_portal_links").insert({company_id:company.data,client_id:selected}).select("token").single();if(r.error)throw r.error;setNewUrl(`${location.origin}/client-portal?token=${r.data.token}`);await client.invalidateQueries({queryKey:["client_portal_links",company.data]});}catch{toast.error("Portal access could not be created.");}finally{setBusy(false);}}
  async function revoke(id:string){const r=await db.from("client_portal_links").delete().eq("id",id).eq("company_id",company.data);if(r.error)toast.error("Access could not be revoked.");else await client.invalidateQueries({queryKey:["client_portal_links",company.data]});}
- return <div className="space-y-5"><h1 className="text-[28px] font-bold">Client Portal</h1><p className="text-sm text-muted-foreground">Read-only customer access to their own jobs. Links expire after 7 days. Share privately: anyone with the link can view these records.</p>{company.isError||customers.isError||links.isError?<p role="alert">Portal settings could not be loaded.</p>:customers.isPending||links.isPending?<p role="status">Loading customers…</p>:<><div className="flex flex-wrap gap-3"><select aria-label="Customer" className="rounded-xl border bg-card p-2" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Select a customer</option>{customers.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><Button disabled={!selected||busy} onClick={()=>void create()}>Create access link</Button></div>{!customers.data.length&&<p className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No customers yet. Add a customer before creating portal access.</p>}{newUrl&&<div className="rounded-xl border bg-card p-4"><label className="text-sm">New portal link<input readOnly aria-label="New portal link" className="mt-2 w-full rounded border p-2" value={newUrl}/></label></div>}{links.data.map(l=><div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><div>{customers.data.find(c=>c.id===l.client_id)?.name||"Customer"}<p className="text-xs text-muted-foreground">Expires {new Date(l.expires_at).toLocaleString("en-GB")}</p></div><Button variant="outline" onClick={()=>void revoke(l.id)}>Revoke access</Button></div>)}</>}</div>;
+ return <div className="space-y-5"><h1 className="text-[28px] font-bold">Client Portal</h1><p className="text-sm text-muted-foreground">Read-only customer access to their own jobs. Links expire after 7 days. Share privately: anyone with the link can view these records.</p>{company.data && <ClientPortalBrandingSettings key={company.data} companyId={company.data} />}{company.isError||customers.isError||links.isError?<p role="alert">Portal settings could not be loaded.</p>:customers.isPending||links.isPending?<p role="status">Loading customers…</p>:<><div className="flex flex-wrap gap-3"><select aria-label="Customer" className="rounded-xl border bg-card p-2" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Select a customer</option>{customers.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><Button disabled={!selected||busy} onClick={()=>void create()}>Create access link</Button></div>{!customers.data.length&&<p className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No customers yet. Add a customer before creating portal access.</p>}{newUrl&&<div className="rounded-xl border bg-card p-4"><label className="text-sm">New portal link<input readOnly aria-label="New portal link" className="mt-2 w-full rounded border p-2" value={newUrl}/></label></div>}{links.data.map(l=><div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><div>{customers.data.find(c=>c.id===l.client_id)?.name||"Customer"}<p className="text-xs text-muted-foreground">Expires {new Date(l.expires_at).toLocaleString("en-GB")}</p></div><Button variant="outline" onClick={()=>void revoke(l.id)}>Revoke access</Button></div>)}</>}</div>;
 }
-export function ExternalClientPortal({token}:{token:string}){
- const valid=/^[0-9a-f-]{36}$/i.test(token);
- const result=useQuery({queryKey:["external-client-portal",token],enabled:valid,refetchInterval:30000,queryFn:async()=>{const r=await db.rpc("read_client_portal",{access_token:token});if(r.error)throw r.error;return r.data as {customer:string;jobs:{id:string;title:string;scheduled_date:string;status:string}[]}|null;}});
- return <main className="mx-auto max-w-3xl space-y-5 p-6"><h1 className="text-2xl font-bold">CleanMa · Client Portal</h1>{!valid?<p>Invalid access link.</p>:result.isPending?<p role="status">Loading your jobs…</p>:result.isError?<p role="alert">Portal could not be loaded.</p>:!result.data?<p>This link has expired or been revoked. Contact your service provider.</p>:<><h2 className="text-xl">{result.data.customer}</h2>{!result.data.jobs.length&&<p className="rounded-xl border p-8 text-center text-muted-foreground">No jobs scheduled yet.</p>}{result.data.jobs.map(j=><article key={j.id} className="rounded-xl border bg-card p-4"><h3 className="font-semibold">{j.title}</h3><p className="text-sm text-muted-foreground">{new Date(j.scheduled_date).toLocaleString("en-GB")} · {j.status.replaceAll("_"," ")}</p></article>)}</>}</main>;
+export function ExternalClientPortal({ token }: { token: string }) {
+  const valid = /^[0-9a-f-]{36}$/i.test(token);
+  const result = useQuery({
+    queryKey: ["external-client-portal", token],
+    enabled: valid,
+    refetchInterval: 30000,
+    queryFn: async () => {
+      const response = await db.rpc("read_client_portal", { access_token: token });
+      if (response.error) throw response.error;
+      return response.data as {
+        customer: string;
+        jobs: { id: string; title: string; scheduled_date: string; status: string }[];
+        branding?: unknown;
+      } | null;
+    },
+  });
+  const brand = valid && !result.isError ? resolvePortalBranding(result.data?.branding) : null;
+  return <main className="mx-auto max-w-3xl space-y-5 p-6">
+    {brand ? <header className="relative overflow-hidden rounded-xl border bg-card p-5" style={{ borderTop: `4px solid ${brand.primary_color}` }}>
+      <span aria-hidden="true" className="absolute bottom-0 right-0 h-1 w-24" style={{ backgroundColor: brand.accent_color }} />
+      {brand.logo_data && <img src={brand.logo_data} alt="Service provider logo" className="mb-3 h-14 max-w-48 object-contain object-left" />}
+      <h1 className="text-2xl font-bold">Client Portal</h1>
+    </header> : <h1 className="text-2xl font-bold">CleanMa · Client Portal</h1>}
+    {!valid ? <p>Invalid access link.</p> : result.isPending ? <p role="status">Loading your jobs…</p>
+      : result.isError ? <p role="alert">Portal could not be loaded.</p>
+      : !result.data ? <p>This link has expired or been revoked. Contact your service provider.</p>
+      : <>
+        <h2 className="text-xl">{result.data.customer}</h2>
+        {!result.data.jobs.length && <p className="rounded-xl border p-8 text-center text-muted-foreground">No jobs scheduled yet.</p>}
+        {result.data.jobs.map(job => <article key={job.id} className="rounded-xl border bg-card p-4">
+          <h3 className="font-semibold">{job.title}</h3>
+          <p className="text-sm text-muted-foreground">{new Date(job.scheduled_date).toLocaleString("en-GB")} · {job.status.replaceAll("_", " ")}</p>
+        </article>)}
+      </>}
+  </main>;
 }

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, Star } from "lucide-react";
+import { OptionalAddOnBilling } from "@/components/admin/OptionalAddOnBilling";
 import { paymentApi } from "@/lib/payment-api";
 import { supabase } from "@/integrations/supabase/client";
 import { ownerSignupKey, readSignupChoice } from "@/lib/owner-signup";
@@ -242,6 +243,8 @@ export function Plans() {
             );
           })}
         </div>
+
+        {paid && access?.role === "owner" && <OptionalAddOnBilling />}
 
         {error && <p role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{error}{" "}
           <button type="button" className="font-semibold underline" onClick={() => setRetry(n => n + 1)}>Check again</button>
