@@ -1,3 +1,4 @@
+import { readAppMarketPreference, recordAppMarketPreference, watchAppMarketPreference } from "./market-hint.js";
 // Interface copy only: country selection never changes work, payroll, attendance or auth.
 export const CLEANER_MARKET_KEY = "cleanma-market";
 export const CLEANER_MARKETS = [
@@ -11,6 +12,37 @@ const markets = Object.fromEntries(CLEANER_MARKETS.map(market => [market.id, mar
 const baseMarket = {en:"GB", es:"ES", it:"IT", fr:"FR", de:"DE", pl:"PL", da:"DK", nl:"NL"};
 const columns = {es:0, it:1, fr:2, de:3, pl:4, da:5, nl:6};
 const phrases = {
+  "{done}/{total} completed": ["{done}/{total} completadas", "{done}/{total} completate", "{done}/{total} terminées", "{done}/{total} erledigt", "Ukończono {done}/{total}", "{done}/{total} udført", "{done}/{total} afgerond"],
+  "Install CleanMa": ["Instalar CleanMa", "Installa CleanMa", "Installer CleanMa", "CleanMa installieren", "Zainstaluj CleanMa", "Installér CleanMa", "CleanMa installeren"],
+  "Install app": ["Instalar aplicación", "Installa l’app", "Installer l’application", "App installieren", "Zainstaluj aplikację", "Installér appen", "App installeren"],
+  "Dismiss installation guide": ["Cerrar la guía de instalación", "Chiudi la guida all’installazione", "Fermer le guide d’installation", "Installationshinweise schließen", "Zamknij instrukcję instalacji", "Luk installationsvejledningen", "Installatie-instructies sluiten"],
+  "Open in Safari, tap Share → Add to Home Screen, then choose Open as Web App if shown.": ["Abre en Safari y pulsa Compartir → Añadir a pantalla de inicio. Si aparece la opción, elige Abrir como app web.", "Apri in Safari e tocca Condividi → Aggiungi alla schermata Home, poi seleziona Apri come app web se disponibile.", "Ouvrez dans Safari, touchez Partager → Sur l’écran d’accueil, puis sélectionnez Ouvrir comme app web si l’option apparaît.", "Öffne die Seite in Safari und tippe auf Teilen → Zum Home-Bildschirm. Wähle „Als Web-App öffnen“, falls verfügbar.", "Otwórz w Safari, stuknij Udostępnij → Do ekranu początkowego, a następnie wybierz Otwórz jako aplikację internetową, jeśli jest dostępne.", "Åbn i Safari, tryk på Del → Føj til hjemmeskærm, og vælg Åbn som webapp, hvis muligheden vises.", "Open in Safari, tik op Deel → Zet op beginscherm en kies Open als webapp als die optie verschijnt."],
+  "Pending checklist changes: {count}": ["Cambios pendientes en la lista de tareas: {count}", "Modifiche alla checklist in attesa: {count}", "Modifications de la liste de tâches en attente : {count}", "Ausstehende Änderungen in der Checkliste: {count}", "Oczekujące zmiany listy kontrolnej: {count}", "Ventende ændringer på tjeklisten: {count}", "Openstaande wijzigingen in de checklist: {count}"],
+  "Pending checklist: {details}": ["Lista de tareas pendiente: {details}", "Checklist in attesa: {details}", "Liste de tâches en attente : {details}", "Ausstehende Änderungen in der Checkliste: {details}", "Lista kontrolna oczekuje na synchronizację: {details}", "Tjeklisten afventer synkronisering: {details}", "Checklist wacht op synchronisatie: {details}"],
+  "Sync pending checklist changes first.": ["Sincroniza primero los cambios pendientes de la lista de tareas.", "Sincronizza prima le modifiche in attesa nella checklist.", "Synchronisez d’abord les modifications en attente dans la liste de tâches.", "Synchronisiere zuerst die ausstehenden Änderungen in der Checkliste.", "Najpierw zsynchronizuj oczekujące zmiany listy kontrolnej.", "Synkronisér først de ventende ændringer på tjeklisten.", "Synchroniseer eerst de openstaande wijzigingen in de checklist."],
+  "Sync or review pending checklist changes before completing this job.": ["Sincroniza o revisa los cambios pendientes antes de finalizar este trabajo.", "Sincronizza o controlla le modifiche in attesa prima di completare il lavoro.", "Synchronisez ou vérifiez les modifications en attente avant de terminer cette intervention.", "Synchronisiere oder prüfe die ausstehenden Änderungen, bevor du den Auftrag abschließt.", "Przed zakończeniem zadania zsynchronizuj lub sprawdź oczekujące zmiany.", "Synkronisér eller gennemgå de ventende ændringer, før du afslutter opgaven.", "Synchroniseer of controleer openstaande wijzigingen voordat je deze klus afrondt."],
+  "Checklist saved on this device. Pending changes sync when online.": ["Lista de tareas guardada en este dispositivo. Los cambios se sincronizarán al recuperar la conexión.", "Checklist salvata sul dispositivo. Le modifiche verranno sincronizzate quando tornerai online.", "Liste de tâches enregistrée sur cet appareil. Les modifications seront synchronisées à la reconnexion.", "Checkliste auf diesem Gerät gespeichert. Ausstehende Änderungen werden synchronisiert, sobald du wieder online bist.", "Listę kontrolną zapisano na tym urządzeniu. Zmiany zostaną zsynchronizowane po odzyskaniu połączenia.", "Tjeklisten er gemt på enheden. Ændringerne synkroniseres, når du er online igen.", "Checklist opgeslagen op dit apparaat. Wijzigingen worden gesynchroniseerd zodra je weer online bent."],
+  "Check in before completing tasks.": ["Registra tu llegada antes de marcar tareas como completadas.", "Registra l’arrivo prima di completare le attività.", "Enregistrez votre arrivée avant de valider les tâches.", "Checke ein, bevor du Aufgaben als erledigt markierst.", "Zarejestruj przybycie, zanim oznaczysz zadania jako wykonane.", "Tjek ind, før du markerer opgaver som udført.", "Check in voordat je taken afrondt."],
+  "Task no longer exists.": ["La tarea ya no existe.", "L’attività non esiste più.", "Cette tâche n’existe plus.", "Diese Aufgabe ist nicht mehr vorhanden.", "To zadanie już nie istnieje.", "Opgaven findes ikke længere.", "Deze taak bestaat niet meer."],
+  "Offline · cached data": ["Sin conexión · datos guardados", "Offline · dati salvati", "Hors ligne · données en cache", "Offline · gespeicherte Daten", "Offline · dane z pamięci podręcznej", "Offline · gemte data", "Offline · opgeslagen gegevens"],
+  "Device storage unavailable. Keep this app online.": ["No se puede acceder al almacenamiento del dispositivo. Usa la app con conexión.", "Spazio di archiviazione non disponibile. Usa l’app con una connessione attiva.", "Stockage de l’appareil indisponible. Gardez l’application en ligne.", "Der Gerätespeicher ist nicht verfügbar. Verwende die App online.", "Pamięć urządzenia jest niedostępna. Korzystaj z aplikacji z połączeniem internetowym.", "Enhedens lager er ikke tilgængeligt. Brug appen online.", "Apparaatopslag is niet beschikbaar. Gebruik de app online."],
+  "Reconnect before recording attendance.": ["Vuelve a conectarte antes de registrar la asistencia.", "Riconnettiti prima di registrare la presenza.", "Reconnectez-vous avant d’enregistrer votre présence.", "Stelle die Verbindung wieder her, bevor du deine Anwesenheit erfasst.", "Połącz się ponownie przed zarejestrowaniem obecności.", "Opret forbindelse igen, før du registrerer fremmøde.", "Maak opnieuw verbinding voordat je je aanwezigheid registreert."],
+  "Open camera? Choose Cancel to select an existing photo.": ["¿Abrir la cámara? Pulsa Cancelar para elegir una foto existente.", "Aprire la fotocamera? Seleziona Annulla per scegliere una foto esistente.", "Ouvrir l’appareil photo ? Appuyez sur Annuler pour choisir une photo existante.", "Kamera öffnen? Wähle „Abbrechen“, um ein vorhandenes Foto auszuwählen.", "Otworzyć aparat? Wybierz Anuluj, aby wybrać zapisane zdjęcie.", "Åbn kameraet? Vælg Annuller for at vælge et eksisterende billede.", "Camera openen? Kies Annuleren om een bestaande foto te selecteren."],
+  "Reconnect to upload photos. Keep the original photo on your device.": ["Vuelve a conectarte para subir fotos. Conserva la foto original en tu dispositivo.", "Riconnettiti per caricare le foto. Conserva l’originale sul dispositivo.", "Reconnectez-vous pour importer les photos. Conservez l’original sur votre appareil.", "Stelle die Verbindung wieder her, um Fotos hochzuladen. Behalte das Original auf deinem Gerät.", "Połącz się ponownie, aby przesłać zdjęcia. Zachowaj oryginał na urządzeniu.", "Opret forbindelse igen for at uploade billeder. Behold originalen på din enhed.", "Maak opnieuw verbinding om foto’s te uploaden. Bewaar het origineel op je apparaat."],
+  "Preparing photo…": ["Preparando la foto…", "Preparazione della foto…", "Préparation de la photo…", "Foto wird vorbereitet…", "Przygotowywanie zdjęcia…", "Klargør billedet…", "Foto wordt voorbereid…"],
+  "Uploading photo…": ["Subiendo la foto…", "Caricamento della foto…", "Importation de la photo…", "Foto wird hochgeladen…", "Przesyłanie zdjęcia…", "Uploader billedet…", "Foto wordt geüpload…"],
+  "Photo saved securely.": ["Foto guardada de forma segura.", "Foto salvata in modo sicuro.", "Photo enregistrée en toute sécurité.", "Foto sicher gespeichert.", "Zdjęcie zapisano bezpiecznie.", "Billedet er gemt sikkert.", "Foto veilig opgeslagen."],
+  "Choose a JPG, PNG or WebP photo. Convert HEIC photos to JPG first.": ["Elige una foto JPG, PNG o WebP. Convierte primero las fotos HEIC a JPG.", "Scegli una foto JPG, PNG o WebP. Converti prima le foto HEIC in JPG.", "Choisissez une photo JPG, PNG ou WebP. Convertissez d’abord les fichiers HEIC en JPG.", "Wähle ein Foto im Format JPG, PNG oder WebP. Wandle HEIC-Dateien zuerst in JPG um.", "Wybierz zdjęcie JPG, PNG lub WebP. Najpierw przekonwertuj zdjęcia HEIC do JPG.", "Vælg et JPG-, PNG- eller WebP-billede. Konvertér først HEIC til JPG.", "Kies een JPG-, PNG- of WebP-foto. Zet HEIC-foto’s eerst om naar JPG."],
+  "Choose a photo smaller than 25 MB.": ["Elige una foto de menos de 25 MB.", "Scegli una foto di dimensioni inferiori a 25 MB.", "Choisissez une photo de moins de 25 Mo.", "Wähle ein Foto unter 25 MB.", "Wybierz zdjęcie mniejsze niż 25 MB.", "Vælg et billede på under 25 MB.", "Kies een foto kleiner dan 25 MB."],
+  "Unable to process photo. Please try another image.": ["No se ha podido procesar la foto. Prueba con otra imagen.", "Impossibile elaborare la foto. Prova con un’altra immagine.", "Impossible de traiter la photo. Essayez avec une autre image.", "Das Foto konnte nicht verarbeitet werden. Versuche es mit einem anderen Bild.", "Nie udało się przetworzyć zdjęcia. Spróbuj użyć innego obrazu.", "Billedet kunne ikke behandles. Prøv et andet billede.", "De foto kon niet worden verwerkt. Probeer een andere afbeelding."],
+  "Point your camera at the site QR code.": ["Apunta la cámara al código QR del lugar.", "Inquadra il codice QR del sito con la fotocamera.", "Pointez l’appareil photo vers le code QR du site.", "Richte deine Kamera auf den QR-Code des Einsatzorts.", "Skieruj aparat na kod QR w miejscu pracy.", "Ret kameraet mod stedets QR-kode.", "Richt je camera op de QR-code van de locatie."],
+  "Hold your phone near the site NFC tag.": ["Acerca el teléfono a la etiqueta NFC del lugar.", "Avvicina il telefono al tag NFC del sito.", "Approchez votre téléphone de la balise NFC du site.", "Halte dein Handy an den NFC-Tag des Einsatzorts.", "Zbliż telefon do znacznika NFC w miejscu pracy.", "Hold telefonen tæt på stedets NFC-mærke.", "Houd je telefoon bij de NFC-tag van de locatie."],
+  "Attendance scan cancelled.": ["Escaneo de asistencia cancelado.", "Scansione della presenza annullata.", "Lecture de présence annulée.", "Anwesenheitsscan abgebrochen.", "Anulowano skanowanie obecności.", "Fremmødescanning annulleret.", "Aanwezigheidsscan geannuleerd."],
+  "QR scanning is unavailable in this browser. Use NFC or GPS check-in.": ["Este navegador no permite escanear códigos QR. Registra tu llegada con NFC o GPS.", "Il browser non supporta la scansione QR. Registra l’arrivo con NFC o GPS.", "La lecture des codes QR n’est pas disponible dans ce navigateur. Utilisez le NFC ou le GPS pour enregistrer votre arrivée.", "QR-Scans sind in diesem Browser nicht verfügbar. Verwende NFC oder GPS zum Einchecken.", "Skanowanie kodów QR jest niedostępne w tej przeglądarce. Zarejestruj przybycie przez NFC lub GPS.", "QR-scanning er ikke tilgængelig i denne browser. Tjek ind med NFC eller GPS.", "QR-scannen is niet beschikbaar in deze browser. Check in met NFC of gps."],
+  "QR scanning is unavailable. Use NFC or GPS check-in.": ["No se pueden escanear códigos QR. Registra tu llegada con NFC o GPS.", "Scansione QR non disponibile. Registra l’arrivo con NFC o GPS.", "La lecture des codes QR est indisponible. Enregistrez votre arrivée avec le NFC ou le GPS.", "QR-Scans sind nicht verfügbar. Verwende NFC oder GPS zum Einchecken.", "Skanowanie kodów QR jest niedostępne. Zarejestruj przybycie przez NFC lub GPS.", "QR-scanning er ikke tilgængelig. Tjek ind med NFC eller GPS.", "QR-scannen is niet beschikbaar. Check in met NFC of gps."],
+  "Scan cancelled.": ["Escaneo cancelado.", "Scansione annullata.", "Lecture annulée.", "Scan abgebrochen.", "Skanowanie anulowane.", "Scanning annulleret.", "Scan geannuleerd."],
+  "No QR code detected. Please try again.": ["No se ha detectado ningún código QR. Inténtalo de nuevo.", "Nessun codice QR rilevato. Riprova.", "Aucun code QR détecté. Réessayez.", "Kein QR-Code erkannt. Versuche es erneut.", "Nie wykryto kodu QR. Spróbuj ponownie.", "Ingen QR-kode fundet. Prøv igen.", "Geen QR-code gevonden. Probeer opnieuw."],
+
   "Set a new password": ["Elige una contraseña nueva", "Imposta una nuova password", "Choisissez un nouveau mot de passe", "Lege ein neues Passwort fest", "Ustaw nowe hasło", "Vælg en ny adgangskode", "Stel een nieuw wachtwoord in"],
   "Reset your password": ["Restablecer contraseña", "Reimposta la password", "Réinitialisez votre mot de passe", "Passwort zurücksetzen", "Zresetuj hasło", "Nulstil din adgangskode", "Stel je wachtwoord opnieuw in"],
   "Checking the reset link…": ["Comprobando el enlace de restablecimiento…", "Verifica del link di ripristino…", "Vérification du lien de réinitialisation…", "Der Link zum Zurücksetzen wird geprüft…", "Sprawdzanie linku do resetowania…", "Kontrollerer nulstillingslinket…", "De resetlink wordt gecontroleerd…"],
@@ -1302,9 +1334,7 @@ export function chooseCleanerMarket(preference, languages = []) {
 
 const browserLocales = () => globalThis.navigator?.languages || [globalThis.navigator?.language].filter(Boolean);
 export function readCleanerMarket() {
-  let saved;
-  try { saved = globalThis.localStorage?.getItem(CLEANER_MARKET_KEY); } catch { /* Offline/restricted storage. */ }
-  return chooseCleanerMarket(saved, browserLocales());
+  return chooseCleanerMarket(readAppMarketPreference(), browserLocales());
 }
 let market = readCleanerMarket();
 
@@ -1316,24 +1346,34 @@ export function useCleanerMarket(react) {
       document.documentElement.lang = cleanerLocale();
       renderMarket(market);
     };
-    const onStorage = event => { if (!event.key || event.key === CLEANER_MARKET_KEY) refresh(); };
-    window.addEventListener("storage", onStorage);
+    const unwatch = watchAppMarketPreference(refresh);
     document.documentElement.lang = cleanerLocale();
-    return () => window.removeEventListener("storage", onStorage);
+    return unwatch;
   }, []);
   return [market, value => {
     if (!Object.hasOwn(markets, value)) return;
     market = value;
-    try { localStorage.setItem(CLEANER_MARKET_KEY, value); } catch { /* Keep this session usable. */ }
+    recordAppMarketPreference(value);
     document.documentElement.lang = cleanerLocale();
     renderMarket(market);
   }];
 }
-export function cleanerLocale() { return markets[market]?.locale || "en-GB"; }
+export function cleanerLocaleForMarket(selectedMarket, languages = browserLocales()) {
+  if (selectedMarket === "CH") {
+    for (const language of languages) {
+      try {
+        const { language: code } = new Intl.Locale(language);
+        if (code === "de" || code === "fr" || code === "it") return code + "-CH";
+      } catch { /* Skip malformed browser preference. */ }
+    }
+  }
+  return markets[selectedMarket]?.locale || "en-GB";
+}
+export function cleanerLocale() { return cleanerLocaleForMarket(market); }
 
 export function translateCleaner(source, values = {}, selectedMarket = market) {
   if (typeof source !== "string") return source;
-  const language = (markets[selectedMarket]?.locale || "en-GB").split("-")[0];
+  const language = cleanerLocaleForMarket(selectedMarket).split("-")[0];
   const translation = Object.hasOwn(phrases, source) ? phrases[source][columns[language]] : undefined;
   return (translation || source).replace(/\{(\w+)\}/g,
     (raw, key) => Object.hasOwn(values, key) ? String(values[key]) : raw);
@@ -1347,4 +1387,25 @@ export function displayCleanerDay(day) {
   return Number.isFinite(value.getTime())
     ? new Intl.DateTimeFormat(cleanerLocale(), {timeZone:"Europe/London", dateStyle:"medium"}).format(value)
     : day;
+}
+
+// Copy only: the existing installation component owns its prompt and lifecycle.
+export function cleanerInstallCopy(selectedMarket = market) {
+  const locale = cleanerLocaleForMarket(selectedMarket);
+  if (locale.startsWith("en-")) return undefined;
+  const text = source => translateCleaner(source, {}, selectedMarket);
+  return JSON.stringify({
+    locale,
+    title: text("Install CleanMa"),
+    install: text("Install app"),
+    dismiss: text("Dismiss installation guide"),
+    apple: text("Open in Safari, tap Share → Add to Home Screen, then choose Open as Web App if shown.")
+  });
+}
+
+export function cleanerBannerCopy(message, selectedMarket = market) {
+  const prefix = "Pending checklist: ";
+  return message.startsWith(prefix)
+    ? translateCleaner("Pending checklist: {details}", {details: message.slice(prefix.length)}, selectedMarket)
+    : translateCleaner(message, {}, selectedMarket);
 }

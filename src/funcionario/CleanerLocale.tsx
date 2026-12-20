@@ -1,5 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { CLEANER_MARKET_KEY, CLEANER_MARKETS, readCleanerMarket, translateCleaner, type CleanerMarket } from "../../cleaner/src/i18n.js";
+import { createElement, createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { CLEANER_MARKETS, cleanerInstallCopy, cleanerLocaleForMarket, readCleanerMarket, translateCleaner, type CleanerMarket } from "../../cleaner/src/i18n.js";
+
+import { recordAppMarketPreference, watchAppMarketPreference } from "../../cleaner/src/market-hint.js";
 
 const English = (text: string) => text;
 const CleanerLocaleContext = createContext({ market: "GB" as CleanerMarket, locale: "en-GB", setMarket: (_market: CleanerMarket) => {}, t: English });
@@ -9,20 +11,16 @@ export function CleanerLocaleProvider({ children }: { children: ReactNode }) {
   const [market, selectMarket] = useState<CleanerMarket>("GB");
   useEffect(() => {
     selectMarket(readCleanerMarket());
-    const storage = (event: StorageEvent) => {
-      if (!event.key || event.key === CLEANER_MARKET_KEY) selectMarket(readCleanerMarket());
-    };
-    window.addEventListener("storage", storage);
-    return () => window.removeEventListener("storage", storage);
+    return watchAppMarketPreference(() => selectMarket(readCleanerMarket()));
   }, []);
   const setMarket = (next: CleanerMarket) => {
     if (!CLEANER_MARKETS.some(option => option.id === next)) return;
     selectMarket(next);
-    try { window.localStorage.setItem(CLEANER_MARKET_KEY, next); } catch { /* The page still works without storage. */ }
+    recordAppMarketPreference(next);
   };
   return <CleanerLocaleContext.Provider value={{
     market,
-    locale: CLEANER_MARKETS.find(option => option.id === market)?.locale ?? "en-GB",
+    locale: cleanerLocaleForMarket(market),
     setMarket,
     t: text => translateCleaner(text, {}, market),
   }}>{children}</CleanerLocaleContext.Provider>;
@@ -39,4 +37,12 @@ export function CleanerLocalePicker() {
       {CLEANER_MARKETS.map(option => <option key={option.id} value={option.id} lang={option.locale}>{option.name}</option>)}
     </select>
   </label>;
+}
+
+export function CleanerInstallGuide() {
+  const { market } = useCleanerLocale();
+  return createElement("cleanma-install", {
+    "data-portal": "cleaner",
+    "data-install-copy": cleanerInstallCopy(market),
+  });
 }

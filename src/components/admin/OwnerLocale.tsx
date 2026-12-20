@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  normalizeOwnerMarket, OWNER_MARKET_EVENT, OWNER_MARKET_KEY, ownerMarkets,
+  normalizeOwnerMarket, OWNER_MARKET_EVENT, ownerMarkets,
   resolveOwnerLocale, resolveOwnerMarket, translateOwner, type OwnerMarket,
 } from "@/lib/owner-messages";
+
+import { readAppMarketPreference, recordAppMarketPreference, watchAppMarketPreference } from "../../../cleaner/src/market-hint.js";
 
 type OwnerLocaleState = {
   market: OwnerMarket;
@@ -20,9 +22,7 @@ const OwnerLocaleContext = createContext<OwnerLocaleState>({
 export const useOwnerLocale = () => useContext(OwnerLocaleContext);
 
 function readPreference(): OwnerMarket {
-  let preference: string | null = null;
-  try { preference = window.localStorage.getItem(OWNER_MARKET_KEY); } catch { /* explicit selection still works in memory */ }
-  return resolveOwnerMarket(preference, navigator.languages);
+  return resolveOwnerMarket(readAppMarketPreference(), navigator.languages);
 }
 
 export function OwnerLocaleProvider({ children }: { children: ReactNode }) {
@@ -33,24 +33,21 @@ export function OwnerLocaleProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     update(readPreference());
-    function onStorage(event: StorageEvent) {
-      if (event.key === OWNER_MARKET_KEY || event.key === null) update(readPreference());
-    }
     function onMarket(event: Event) {
       const market = normalizeOwnerMarket((event as CustomEvent<{ market?: unknown }>).detail?.market);
       if (market) update(market);
     }
-    window.addEventListener("storage", onStorage);
+    const unwatch = watchAppMarketPreference(() => update(readPreference()));
     document.addEventListener(OWNER_MARKET_EVENT, onMarket);
     return () => {
-      window.removeEventListener("storage", onStorage);
+      unwatch();
       document.removeEventListener(OWNER_MARKET_EVENT, onMarket);
     };
   }, [update]);
 
   const setMarket = useCallback((market: OwnerMarket) => {
     update(market);
-    try { window.localStorage.setItem(OWNER_MARKET_KEY, market); } catch { /* client storage can be disabled */ }
+    recordAppMarketPreference(market);
     document.dispatchEvent(new CustomEvent(OWNER_MARKET_EVENT, { detail: { market } }));
   }, [update]);
 

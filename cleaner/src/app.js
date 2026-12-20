@@ -1,4 +1,4 @@
-import {CLEANER_MARKETS, useCleanerMarket, translateCleaner as translateCleanerUI, cleanerJobStatus, displayCleanerDay} from "./i18n.js";
+import {CLEANER_MARKETS, useCleanerMarket, cleanerInstallCopy, translateCleaner as translateCleanerUI, cleanerJobStatus, displayCleanerDay} from "./i18n.js";
 import brandLogo from '../../public/cleanma-logo.png';
 import {dayKey} from './supabase.js';
 import {useCleaner} from './use-cleaner.js';
@@ -7238,6 +7238,12 @@ function CleanerSupport() {
 
 function xo() {
   const [selectedMarket, selectMarket] = useCleanerMarket(A);
+  A.useEffect(() => {
+    const guide = document.querySelector('cleanma-install[data-portal="cleaner"]');
+    const copy = cleanerInstallCopy(selectedMarket);
+    if (copy) guide?.setAttribute("data-install-copy", copy);
+    else guide?.removeAttribute("data-install-copy");
+  }, [selectedMarket]);
   const live = useCleaner(A);
   const Jr = live.jobs;
   let [e, n] = [Boolean(live.workspace), () => {}],
@@ -7596,7 +7602,7 @@ function xo() {
                         children: translateCleanerUI("Cleaning Plan")
                       }), p("div", {
                         className: "text-[12px] font-bold px-2.5 py-1 rounded-full bg-slate-900 text-white",
-                        children: [Jn(O.id), "/", jn(O), " completed"]
+                        children: translateCleanerUI("{done}/{total} completed", {done: Jn(O.id), total: jn(O)})
                       })]
                     }), f("div", {
                       className: "mt-3 h-2 bg-slate-100 rounded-full overflow-hidden",
