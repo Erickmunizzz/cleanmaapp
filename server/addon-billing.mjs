@@ -27,6 +27,20 @@ function addonMode() {
   if (!['test', 'live'].includes(mode)) throw new Error('CONFIGURATION_REQUIRED');
   return mode === 'live';
 }
+// The return URL is a deployment setting, never a request header or browser input.
+export function addonReturnOrigin(live, configured = process.env.CLEANMA_ADDON_CHECKOUT_ORIGIN) {
+  if (live) {
+    if (configured && configured !== 'https://cleanmaapp.com') throw new Error('CONFIGURATION_REQUIRED');
+    return 'https://cleanmaapp.com';
+  }
+  let url;
+  try { url = new URL(configured); } catch { throw new Error('CONFIGURATION_REQUIRED'); }
+  if (url.protocol !== 'https:' || configured !== url.origin ||
+    !/^[a-z0-9][a-z0-9-]{0,62}\.vercel\.app$/.test(url.hostname) || url.port) {
+    throw new Error('CONFIGURATION_REQUIRED');
+  }
+  return url.origin;
+}
 export function parseAddonRequest(input) {
   if (!input || typeof input !== 'object' ||
     Object.keys(input).some(key => !['action','addon','quantity'].includes(key))) throw new Error('INVALID_ADDON_REQUEST');
@@ -112,6 +126,7 @@ export async function addonCheckout(ctx,input) {
   if (process.env.CLEANMA_ADDON_CHECKOUT_ENABLED !== 'true') throw new Error('ADDON_CHECKOUT_DISABLED');
   const { addon, quantity, definition } = parseAddonRequest(input);
   const live = addonMode();
+  const returnOrigin = addonReturnOrigin(live);
   const priceId = env(definition.envKey);
   await platform();
   const price = await stripe('prices/'+priceId);
@@ -130,10 +145,11 @@ export async function addonCheckout(ctx,input) {
   if (!Number.isSafeInteger(start) || age < -30 || age >= 22*3600) throw new Error('ADDON_CHECKOUT_PENDING');
   const metadata = { company_id:ctx.company,cleanma_addon:addon,cleanma_addon_claim_id:claim.id };
   const data = {
-    mode:'subscription',customer:claim.customer_id,client_reference_id:claim.id,currency:'gbp',
+    mode:'subscription',customer:claim.customer_id,client_reference_id:claim.id,currency:'gbp',locale:'en',
+    'adaptive_pricing[enabled]':'false',
     'line_items[0][price]':priceId,'line_items[0][quantity]':String(quantity),
-    success_url:'https://cleanmaapp.com/planos?addon_checkout=returned',
-    cancel_url:'https://cleanmaapp.com/planos?addon_checkout=cancelled',
+    success_url:returnOrigin+'/planos?addon_checkout=returned',
+    cancel_url:returnOrigin+'/planos?addon_checkout=cancelled',
   };
   for (const [k,v] of Object.entries(metadata)) { data['metadata['+k+']']=v; data['subscription_data[metadata]['+k+']']=v; }
   const session = await stripe('checkout/sessions',data,undefined,'cleanma-addon-'+claim.id);
@@ -142,6 +158,7 @@ export async function addonCheckout(ctx,input) {
   if (!stripeId(session.id,'cs_') || session.livemode !== live ||
     stripeId(session.customer,'cus_') !== claim.customer_id ||
     session.client_reference_id !== claim.id || session.status !== 'open' ||
+    session.currency !== 'gbp' || session.amount_subtotal !== definition.amount * quantity ||
     url.origin !== 'https://checkout.stripe.com' || url.username || url.password) throw new Error('INVALID_ADDON_SESSION');
   return { url:url.href };
 }

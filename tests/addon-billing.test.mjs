@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addonCheckout, interpretAddonSubscription, parseAddonRequest } from '../server/addon-billing.mjs';
+import { addonCheckout, addonReturnOrigin, interpretAddonSubscription, parseAddonRequest } from '../server/addon-billing.mjs';
 
 const claim = '20000000-0000-4000-8000-000000000001';
 const company = '10000000-0000-4000-8000-000000000001';
@@ -101,4 +101,60 @@ test('signed sandbox add-on events use their own ledger; never update the base p
   assert.equal(calls.length,2);
   assert(calls[1].url.endsWith('/rpc/close_expired_cleanma_addon_checkout'));
   assert(calls.every(call=>!call.url.includes('cleanma_payment_store')));
+});
+
+
+test('checkout redirects are fixed to production for live and an explicit preview for test', () => {
+  assert.equal(addonReturnOrigin(true,''),'https://cleanmaapp.com');
+  assert.equal(addonReturnOrigin(false,'https://cleanma-staging-123.vercel.app'),'https://cleanma-staging-123.vercel.app');
+  assert.throws(()=>addonReturnOrigin(true,'https://cleanma-staging-123.vercel.app'),/CONFIGURATION_REQUIRED/);
+  for (const input of ['', 'https://cleanmaapp.com', 'https://cleanmaapp.online',
+    'https://cleanma-staging.vercel.app.evil.invalid', 'http://cleanma-staging.vercel.app',
+    'https://cleanma-staging.vercel.app/path', 'https://user@cleanma-staging.vercel.app']) {
+    assert.throws(()=>addonReturnOrigin(false,input),/CONFIGURATION_REQUIRED/);
+  }
+});
+
+test('the two add-on checkouts display the exact GBP subtotal and use English', async (t) => {
+  const cfg={
+    CLEANMA_ADDON_CHECKOUT_ENABLED:'true',CLEANMA_ADDON_STRIPE_MODE:'test',
+    CLEANMA_ADDON_CHECKOUT_ORIGIN:'https://cleanma-isolated.vercel.app',
+    STRIPE_BRANDED_CLIENT_PORTAL_PRICE_ID:'price_P',
+    STRIPE_ADVANCED_MULTIBRANCH_PRICE_ID:'price_B',
+    STRIPE_PLATFORM_ACCOUNT_ID:'acct_Sandbox',
+    STRIPE_SECRET_KEY:'test-only',SUPABASE_URL:'https://database.example.invalid',
+    SUPABASE_SERVICE_ROLE_KEY:'test-only',
+  };
+  const old=Object.fromEntries(Object.keys(cfg).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,cfg);
+  t.after(()=>{for(const [key,value] of Object.entries(old)) value===undefined?delete process.env[key]:(process.env[key]=value);});
+  const owner='10000000-0000-4000-8000-000000000002';
+  let currency='gbp', adjustment=0;
+  t.mock.method(global,'fetch',async(url,init)=>{
+    if (url.endsWith('/account')) return Response.json({id:cfg.STRIPE_PLATFORM_ACCOUNT_ID});
+    if (url.includes('/prices/')) return Response.json({
+      id:url.split('/').at(-1),active:true,livemode:false,currency:'gbp',
+      unit_amount:url.endsWith('price_P')?2900:3900,recurring:{interval:'month',interval_count:1},
+    });
+    if (url.endsWith('/claim_cleanma_addon_checkout')) {
+      const request=JSON.parse(init.body);
+      return Response.json({id:claim,company_id:company,owner_id:owner,addon_key:request.target_addon,quantity:request.requested_quantity,
+        price_id:request.configured_price,customer_id:'cus_Test',state:'open',created_at:new Date().toISOString()});
+    }
+    if (!url.endsWith('/checkout/sessions')) throw new Error('UNEXPECTED_PROVIDER_REQUEST');
+    const data=init.body;
+    assert.equal(data.get('locale'),'en');
+    assert.equal(data.get('currency'),'gbp');
+    assert.equal(data.get('adaptive_pricing[enabled]'),'false');
+    const amount=(data.get('line_items[0][price]')==='price_P'?2900:3900)*Number(data.get('line_items[0][quantity]'));
+    return Response.json({id:'cs_test_only',livemode:false,customer:'cus_Test',status:'open',
+      client_reference_id:claim,currency,amount_subtotal:amount+adjustment,url:'https://checkout.stripe.com/c/pay/cs_test_only'});
+  });
+  const open=(addon,quantity)=>addonCheckout({company,user:{id:owner}},{addon,quantity});
+  assert.match((await open('branded_client_portal',1)).url,/checkout\.stripe\.com/);
+  assert.match((await open('advanced_multibranch',2)).url,/checkout\.stripe\.com/);
+  currency='eur';
+  await assert.rejects(open('branded_client_portal',1),/INVALID_ADDON_SESSION/);
+  currency='gbp'; adjustment=-1;
+  await assert.rejects(open('advanced_multibranch',2),/INVALID_ADDON_SESSION/);
 });
