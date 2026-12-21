@@ -28,7 +28,6 @@ const plans = {
       "Smart job scheduling & calendar dispatch",
       "Client & cleaner mobile apps (iOS & Android)",
       "Real-time GPS clock-in & check-out",
-      "Automated email notifications & history*",
       "Basic financial & hours reporting",
     ],
   },
@@ -255,7 +254,6 @@ function LocalizedPlans() {
         {error && <p role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{t(error)}{" "}
           <button type="button" className="font-semibold underline" onClick={() => setRetry(n => n + 1)}>{t("Check again")}</button>
         </p>}
-        <p className="mt-5 text-center text-xs text-slate-600">{t("* Automated operational emails are not yet available.")}</p>
         <p className="mt-2 text-center text-xs text-slate-600">{t("Existing Stripe subscriptions are managed in the Stripe billing portal.")}</p>
         <a href="/admin" className="mx-auto mt-5 block w-fit text-sm font-medium text-slate-600 underline underline-offset-4">{t("Return to dashboard")}</a>
       </div>
