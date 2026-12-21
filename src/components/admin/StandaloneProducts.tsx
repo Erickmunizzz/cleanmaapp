@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Building2, Check, Clock3, CreditCard, IdCard, LockKeyhole, ShieldCheck } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAdminSession } from "./AdminSession";
 import { OwnerBranches } from "./Branches";
@@ -21,6 +22,101 @@ const card = "space-y-4 rounded-xl border border-border bg-card p-5";
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 const portalSlug = "branded-client-portal";
 const branchSlug = "advanced-multi-branch";
+
+const productDesign = {
+  [portalSlug]: {
+    title: "Branded Client Portal",
+    short: "Client Portal",
+    description: "Give clients one branded place to see upcoming visits and completed work.",
+    price: "£29",
+    cadence: "per month",
+    icon: IdCard,
+    features: ["Your logo and colours", "Upcoming visits and completed work", "Private links you can revoke"],
+  },
+  [branchSlug]: {
+    title: "Advanced Multi-branch",
+    short: "Multi-branch",
+    description: "Manage teams and schedules across branches while keeping each manager focused on their own branch.",
+    price: "£39",
+    cadence: "per additional branch / month",
+    icon: Building2,
+    features: ["Branch-specific manager access", "Dedicated teams and schedules", "One overview across branches"],
+  },
+} as const;
+const primaryAction = "min-h-12 rounded-xl bg-blue-700 px-5 font-semibold text-white shadow-sm hover:bg-blue-800 focus-visible:ring-blue-700";
+const secondaryAction = "min-h-12 rounded-xl border-slate-300 bg-white px-5 font-semibold text-slate-900 hover:bg-slate-50 focus-visible:ring-blue-700";
+
+function StandaloneFrame({children}: {children: ReactNode}) {
+  return <div className="min-h-screen bg-slate-50 text-slate-950">
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-3 sm:px-6 lg:px-8">
+        <a href="/" aria-label="CleanMa home" className="inline-flex min-h-10 items-center gap-2.5 rounded-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700">
+          <img src="/favicon.png" alt="" width={32} height={32} className="size-8 rounded-lg" />
+          <span className="text-lg tracking-tight">CleanMa</span>
+        </a>
+        <a href="/#standalone-plans" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-blue-800 hover:text-blue-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+          <ArrowLeft className="size-4" aria-hidden="true" /> View plans
+        </a>
+      </div>
+    </header>
+    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-14 pt-6 sm:px-6 sm:pt-9 lg:px-8">{children}</main>
+  </div>;
+}
+
+function PlanNavigation({selected}: {selected: StandaloneExtra}) {
+  return <nav aria-label="Independent CleanMa plans" className="grid max-w-xl gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:grid-cols-2">
+    {([portalSlug,branchSlug] as const).map(key=>{
+      const p=productDesign[key], Icon=p.icon, active=selected===key;
+      return <a key={key} href={standalonePath(key)} aria-current={active ? "page" : undefined}
+        className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${active ? "bg-blue-50 text-blue-900 ring-1 ring-blue-200" : "text-slate-700 hover:bg-slate-50"}`}>
+        <Icon className="size-4 shrink-0" aria-hidden="true" />{p.short}
+        {active && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-blue-700" aria-hidden="true" />}
+      </a>;
+    })}
+  </nav>;
+}
+
+function PlanOffer({selected, expired=false, children}: {selected: StandaloneExtra; expired?: boolean; children: ReactNode}) {
+  const p=productDesign[selected], Icon=p.icon;
+  return <section aria-labelledby="selected-standalone-plan" className="relative grid overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-sm lg:grid-cols-[1.18fr_.82fr]">
+    <div className="bg-linear-to-br from-blue-50 via-white to-white p-5 sm:p-8 lg:p-10">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-blue-700 text-white shadow-sm"><Icon className="size-6" aria-hidden="true" /></div>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${expired ? "bg-amber-100 text-amber-950" : "bg-blue-100 text-blue-950"}`}>
+          {expired ? "Subscription required" : "14-day free trial"}
+        </span>
+      </div>
+      <h1 id="selected-standalone-plan" className="mt-4 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl lg:text-[42px]">{p.title}</h1>
+      <p className="mt-3 max-w-lg text-base leading-relaxed text-slate-700 sm:text-lg">{p.description}</p>
+      <ul className="mt-6 space-y-2.5 text-sm font-medium text-slate-800">
+        {p.features.map(feature=><li key={feature} className="flex items-start gap-2.5"><span className="grid size-5 shrink-0 place-items-center rounded-md bg-blue-100 text-blue-800"><Check className="size-3.5" aria-hidden="true" /></span>{feature}</li>)}
+      </ul>
+    </div>
+    <div className="border-t border-blue-100 bg-white p-4 sm:p-7 lg:border-l lg:border-t-0 lg:p-9">
+      <div className="rounded-2xl border border-slate-200 p-5 shadow-sm sm:p-6">
+        <p className="flex items-center gap-2 text-sm font-semibold text-blue-900">
+          {expired ? <LockKeyhole className="size-4" aria-hidden="true" /> : <Clock3 className="size-4" aria-hidden="true" />}
+          {expired ? "Restore access to this plan" : "Your price after the trial"}
+        </p>
+        <p className="mt-3 flex flex-wrap items-baseline gap-x-2"><strong className="text-4xl font-bold tracking-tight text-slate-950">{p.price}</strong><span className="text-sm text-slate-600">{p.cadence}</span></p>
+        <div className="my-4 h-px bg-slate-200" aria-hidden="true" />
+        <p className="text-sm leading-relaxed text-slate-700">
+          {expired ? "A paid subscription is required to use this plan. Your access resumes once Stripe confirms payment."
+                   : "No card is required to start. Access ends after 14 days unless you subscribe. You won’t be charged automatically."}
+        </p>
+        <div className="mt-5 grid gap-2.5">{children}</div>
+        <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-slate-600">
+          {expired ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-blue-700" aria-hidden="true" /> : <CreditCard className="mt-0.5 size-4 shrink-0 text-blue-700" aria-hidden="true" />}
+          {expired ? "Secure Checkout by Stripe · billed in GBP" : "Independent plan · no base subscription required"}
+        </p>
+      </div>
+    </div>
+  </section>;
+}
+
+function StandaloneNotice({children}: {children: ReactNode}) {
+  return <section className="max-w-2xl space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">{children}</section>;
+}
 
 async function rpc<T>(name: string, args?: Record<string, unknown>) {
   const { data, error } = await supabase.rpc(name as never, args as never);
@@ -49,27 +145,27 @@ export function StandaloneProducts() {
   const portalAllowed = profile?.brandedClientPortal === true;
   const chosen = current === portalSlug || current === branchSlug ? current : !branchAllowed || portalAllowed ? portalSlug : branchSlug;
 
-  if (import.meta.env["VITE_CLEANMA_STANDALONE_WORKSPACE_ENABLED"] !== "true") {
-    return <main className="mx-auto max-w-3xl space-y-3 p-6"><h1 className="text-xl">Product workspace not available</h1><a className="underline" href="/planos">Back to plans</a></main>;
-  }
-  if (session === undefined) return <main className="p-6" role="status">Checking your session…</main>;
-  if (!session) return <main className="mx-auto max-w-xl space-y-4 p-6">
-    <h1 className="text-2xl font-bold">Start your 14-day free trial</h1>
-    <p>No card required. Sign in or create a CleanMa owner account to get started.</p>
-    <p><a className="underline" href={"/admin/login?"+new URLSearchParams({mode:"signup",extra:chosen})}>Create owner account</a></p>
-    <p><a className="underline" href={"/admin/login?"+new URLSearchParams({next:standalonePath(chosen)})}>Sign in as owner</a></p>
-  </main>;
-  if (access.isPending) return <main className="p-6" role="status">Checking your subscription…</main>;
-  if (access.isError) return <main className="space-y-3 p-6"><p role="alert">Your product access could not be verified.</p><Button onClick={() => void access.refetch()}>Try again</Button></main>;
-  if (!profile) return <main className="p-6" role="alert">Sign in with a verified owner account to use this workspace.</main>;
-
-  function planLink(extra: StandaloneExtra, title: string) {
-    const target = standalonePath(extra);
-    return <a className="underline" aria-current={chosen===extra ? "page" : undefined} href={target}>{title}</a>;
-  }
   const sku: Product = chosen === portalSlug ? "branded_client_portal" : "advanced_multibranch";
-  const status = profile.products?.[sku];
-  const price = sku==="branded_client_portal" ? "£29 a month" : "£39 a month per additional branch";
+  const status = profile?.products?.[sku];
+  const selectedProduct = productDesign[chosen];
+  const canAccess = chosen === portalSlug ? portalAllowed : branchAllowed;
+  const quantityValid = Number.isInteger(branches) && branches >= 1 && branches <= 50;
+
+  if (import.meta.env["VITE_CLEANMA_STANDALONE_WORKSPACE_ENABLED"] !== "true") {
+    return <StandaloneFrame><StandaloneNotice><h1 className="text-xl font-semibold">Product workspace not available</h1><a className="font-semibold text-blue-800 underline" href="/planos">Back to plans</a></StandaloneNotice></StandaloneFrame>;
+  }
+  if (session === undefined) return <StandaloneFrame><StandaloneNotice><p role="status">Checking your session…</p></StandaloneNotice></StandaloneFrame>;
+  if (!session) return <StandaloneFrame>
+    <PlanNavigation selected={chosen} />
+    <PlanOffer selected={chosen}>
+      <Button asChild className={primaryAction}><a href={"/admin/login?"+new URLSearchParams({mode:"signup",extra:chosen})}>Create owner account <ArrowRight className="size-4" aria-hidden="true" /></a></Button>
+      <Button asChild variant="outline" className={secondaryAction}><a href={"/admin/login?"+new URLSearchParams({next:standalonePath(chosen)})}>Sign in as owner</a></Button>
+    </PlanOffer>
+  </StandaloneFrame>;
+  if (access.isPending) return <StandaloneFrame><StandaloneNotice><p role="status">Checking your subscription…</p></StandaloneNotice></StandaloneFrame>;
+  if (access.isError) return <StandaloneFrame><StandaloneNotice><p role="alert">Your product access could not be verified.</p><Button className={primaryAction} onClick={() => void access.refetch()}>Try again</Button></StandaloneNotice></StandaloneFrame>;
+  if (!profile) return <StandaloneFrame><StandaloneNotice><p role="alert">Sign in with a verified owner account to use this workspace.</p></StandaloneNotice></StandaloneFrame>;
+
   async function openBilling() {
     if (checkoutBusy || !session || !["expired","paid"].includes(status?.state ?? "")) return;
     setCheckoutBusy(true); setCheckoutError("");
@@ -97,39 +193,40 @@ export function StandaloneProducts() {
     } catch { setStartError("The trial could not be started. Please try again."); }
     finally { setStarting(false); }
   }
-  return <main className="mx-auto max-w-5xl space-y-6 p-5 md:p-8">
-    <header className="space-y-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">CleanMa</p>
-      <h1 className="text-3xl font-bold">Product workspace</h1>
-      <nav aria-label="Independent products" className="flex flex-wrap gap-4 text-sm">
-        {planLink(portalSlug,"Branded Client Portal")}
-        {planLink(branchSlug,"Advanced Multi-branch")}
-        <a className="underline" href="/planos">Billing</a>
-      </nav>
-    </header>
-    {checkoutError && <p role="alert">{checkoutError}</p>}
-    {status?.state==="paid" && <Button type="button" variant="outline" disabled={checkoutBusy} onClick={()=>void openBilling()}>Manage this subscription</Button>}
-    {status?.state==="trial" && status.trialEnd && <p role="status" className={card}>
-      Your free trial ends {time.format(new Date(status.trialEnd))} (London time). You will not be charged automatically.
-    </p>}
-    {chosen===portalSlug && portalAllowed ? <StandalonePortal key={profile.companyId} companyId={profile.companyId} /> :
-      chosen===branchSlug && branchAllowed ? <StandaloneBranches key={profile.companyId} additional={profile.additionalBranches} /> :
-      <section className={card}>
-        {status?.state==="eligible" ? <>
-          <h2 className="text-xl font-semibold">Try it free for 14 days</h2>
-          <p>No card required. After 14 days, keep access by choosing to subscribe for {price}.</p>
-          <Button type="button" disabled={starting} onClick={()=>void beginTrial()}>{starting ? "Starting…" : "Start free trial"}</Button>
-          {startError && <p role="alert">{startError}</p>}
-        </> : status?.state==="expired" ? <>
-          <h2 className="text-xl font-semibold">Choose a subscription</h2>
-          <p>To access this product again, subscribe for {price}. You have not been charged automatically.</p>
-          {sku==="advanced_multibranch" && <label className="block text-sm">Additional branches
-            <Input type="number" min={1} max={50} step={1} value={branches} onChange={e=>setBranches(e.target.valueAsNumber)} />
-          </label>}
-          <Button type="button" disabled={checkoutBusy || !Number.isInteger(branches) || branches<1 || branches>50} onClick={()=>void openBilling()}>Choose plan</Button>
-        </> : <p>This product is not currently available.</p>}
-      </section>}
-  </main>;
+  return <StandaloneFrame>
+    <PlanNavigation selected={chosen} />
+    {canAccess ? <>
+      <section aria-label="Plan status" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-100 bg-linear-to-r from-blue-50 to-white p-5 shadow-sm">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-blue-900">{status?.state==="paid" ? "Active subscription" : "Independent plan"}</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">{selectedProduct.title}</h1>
+          {status?.state==="trial" && status.trialEnd && <p role="status" className="mt-2 text-sm leading-relaxed text-slate-700">
+            Free trial ends {time.format(new Date(status.trialEnd))} (London time). No automatic charge.
+          </p>}
+        </div>
+        {status?.state==="paid" && <Button type="button" variant="outline" className={secondaryAction} disabled={checkoutBusy} onClick={()=>void openBilling()}>
+          {checkoutBusy ? "Opening Stripe…" : "Manage this subscription"} <ArrowRight className="size-4" aria-hidden="true" />
+        </Button>}
+      </section>
+      {checkoutError && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">{checkoutError}</p>}
+      {chosen===portalSlug ? <StandalonePortal key={profile.companyId} companyId={profile.companyId} /> :
+        <StandaloneBranches key={profile.companyId} additional={profile.additionalBranches} />}
+    </> : status?.state==="eligible" ? <PlanOffer selected={chosen}>
+      <Button type="button" className={primaryAction} disabled={starting} onClick={()=>void beginTrial()}>
+        {starting ? "Starting…" : "Start free trial"} <ArrowRight className="size-4" aria-hidden="true" />
+      </Button>
+      {startError && <p className="text-sm text-red-800" role="alert">{startError}</p>}
+    </PlanOffer> : status?.state==="expired" ? <PlanOffer selected={chosen} expired>
+      {sku==="advanced_multibranch" && <label className="grid gap-1.5 text-sm font-medium text-slate-800">Additional branches
+        <Input type="number" min={1} max={50} step={1} value={Number.isNaN(branches) ? "" : branches} onChange={e=>setBranches(e.target.valueAsNumber)} />
+        {quantityValid && branches>1 && <span className="text-slate-600">£{branches*39} per month total</span>}
+      </label>}
+      <Button type="button" className={primaryAction} disabled={checkoutBusy || !quantityValid} onClick={()=>void openBilling()}>
+        {checkoutBusy ? "Opening Stripe…" : "Choose plan"} <ArrowRight className="size-4" aria-hidden="true" />
+      </Button>
+      {checkoutError && <p className="text-sm text-red-800" role="alert">{checkoutError}</p>}
+    </PlanOffer> : <StandaloneNotice><p>This product is not currently available.</p></StandaloneNotice>}
+  </StandaloneFrame>;
 }
 
 function RegisterRecord({ product, kind, onSaved }: { product: Product; kind: "customer" | "staff"; onSaved(): void }) {
