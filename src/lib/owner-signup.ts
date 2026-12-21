@@ -10,9 +10,15 @@ const workspacePath = "/admin/standalone-products";
 export function standalonePath(extra: StandaloneExtra) {
   return workspacePath + "?" + new URLSearchParams({ extra });
 }
-function selectedExtra(query: URLSearchParams): StandaloneExtra | null {
+export function standaloneIntent(query: URLSearchParams): StandaloneExtra | null {
+  if (query.has("invite") || readSignupChoice({plan: query.get("plan"), interval: "month"})) return null;
   const explicit = query.get("extra");
   if (isExtra(explicit)) return explicit;
+  const nextWorkspace = safeStandaloneNext(query);
+  if (nextWorkspace?.startsWith(workspacePath + "?")) {
+    const extra = new URLSearchParams(nextWorkspace.slice(workspacePath.length + 1)).get("extra");
+    return isExtra(extra) ? extra : null;
+  }
   const next = query.get("next");
   if (!next || !next.startsWith("/planos?") || /[\\\u0000-\u001f]/.test(next)) return null;
   const extra = new URLSearchParams(next.slice("/planos?".length)).get("extra");
@@ -41,7 +47,7 @@ export function ownerSignupParameters(query: URLSearchParams) {
   const choice = readSignupChoice({plan: query.get("plan"), interval: query.get("interval") === "year" ? "year" : "month"});
   const callback = new URL("https://cleanmaapp.com/admin/login");
   callback.searchParams.set("confirmed", "1");
-  const extra = selectedExtra(query);
+  const extra = standaloneIntent(query);
   return {emailRedirectTo: callback.href, data: {[ownerSignupKey]: {version: 1, ...choice, ...(extra ? { extra } : {})}}};
 }
 
@@ -50,7 +56,7 @@ export function ownerLanding(destination: "/admin" | "/planos", query: URLSearch
   if (explicit) return planPath(explicit);
   const requestedWorkspace = safeStandaloneNext(query);
   if (requestedWorkspace) return requestedWorkspace;
-  const extra = selectedExtra(query);
+  const extra = standaloneIntent(query);
   if (extra) return extraPlanPath(extra);
   const next = query.get("next");
   if (next && /^\/planos(?:\?|$)/.test(next) && !/[\\\u0000-\u001f]/.test(next)) return next;

@@ -93,10 +93,10 @@ function BrandingEditor({ companyId, original, onSaved }: {
       <h2 className="font-semibold">Branded Client Portal</h2>
       <p className="text-sm text-muted-foreground">Your logo and colours appear on your company’s client portals when someone opens a valid access link. Only upload a logo you want clients to see.</p>
     </div>
-    <fieldset disabled={busy} className="space-y-4">
-      <div className="grid gap-2">
+    <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <div className="grid min-w-0 grid-cols-1 gap-2">
         <label htmlFor="portal-brand-logo" className="text-sm font-medium">Portal logo (optional)</label>
-        <input id="portal-brand-logo" type="file" accept="image/png,image/jpeg,image/webp" className="text-sm" onChange={event => {
+        <input id="portal-brand-logo" type="file" accept="image/png,image/jpeg,image/webp" className="block w-full min-w-0 max-w-full text-sm" onChange={event => {
           const file = event.target.files?.[0]; event.target.value = "";
           if (file) void upload(file);
         }} />

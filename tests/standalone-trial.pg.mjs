@@ -9,7 +9,7 @@ create role anon; create role authenticated; create role service_role;
 create schema auth; create schema private;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
 create table public.companies (id uuid primary key);
-create table auth.users (id uuid primary key,email_confirmed_at timestamptz,is_anonymous bool not null default false,banned_until timestamptz);
+create table auth.users (id uuid primary key,email_confirmed_at timestamptz,email text,encrypted_password text,is_anonymous bool not null default false,banned_until timestamptz);
 create table public.profiles (id uuid primary key,company_id uuid,role text,is_active bool);
 create table public.subscriptions (company_id uuid primary key,status text,current_period_end timestamptz);
 create table private.cleanma_subscription_bindings (company_id uuid primary key,customer_id text,status text);
@@ -19,10 +19,10 @@ create table public.jobs (id uuid primary key default gen_random_uuid(),company_
 create table public.client_portal_links (id uuid primary key default gen_random_uuid(), company_id uuid,client_id uuid,token uuid not null default gen_random_uuid(),revoked_at timestamptz,expires_at timestamptz default now() + interval '7 days');
 create table public.client_portal_branding (company_id uuid primary key,logo_data text,primary_color text,accent_color text);
 insert into public.companies values ('${c1}'),('${c2}');
-insert into auth.users(id,email_confirmed_at) values ('${u1}',now()),('${u2}',now());
+insert into auth.users(id,email_confirmed_at,email,encrypted_password) values ('${u1}',now(),'one@example.invalid','synthetic-password-hash'),('${u2}',now(),'two@example.invalid','synthetic-password-hash');
 insert into public.profiles values ('${u1}','${c1}','owner',true),('${u2}','${c2}','owner',true);
 `);
-for(const m of ['20261220060000_cleanma_paid_addon_entitlements.sql','20261221013000_cleanma_standalone_billing_ledger.sql','20261221013100_cleanma_standalone_owner_access.sql','20261221013200_cleanma_standalone_portal_records.sql','20261221013300_cleanma_standalone_free_trials.sql','20261221013400_cleanma_standalone_checkout.sql']){
+for(const m of ['20261220060000_cleanma_paid_addon_entitlements.sql','20261221013000_cleanma_standalone_billing_ledger.sql','20261221013100_cleanma_standalone_owner_access.sql','20261221013200_cleanma_standalone_portal_records.sql','20261221013300_cleanma_standalone_free_trials.sql','20261221013400_cleanma_standalone_checkout.sql','20261221053630_cleanma_standalone_verified_trial.sql']){
  await db.exec(await readFile('supabase/migrations/'+m,'utf8'));
 }
 const scalar=async(q,p=[])=>Object.values((await db.query(q,p)).rows[0])[0];
@@ -66,9 +66,30 @@ await assert.rejects(()=>scalar("select public.cleanma_standalone_start_trial($1
 await root(); await db.exec("update private.cleanma_standalone_trial_config set enabled=true");
 await owner(u2); assert.equal((await access()).products[portal].state,'eligible');
 const startTrial=sku=>scalar("select public.cleanma_standalone_start_trial($1)",[sku]);
-const expiry=await startTrial(portal);
+const activate=sku=>scalar("select public.cleanma_standalone_activate_trial($1)",[sku]);
+await db.exec("reset role; set role anon");
+await assert.rejects(()=>activate(portal), /permission denied/);
+await root();
+await db.query("update auth.users set email_confirmed_at=null where id=$1",[u2]);
+await owner(u2); await assert.rejects(()=>activate(portal),/Verified owner required/);
+await root();
+await db.query("update auth.users set email_confirmed_at=now(),encrypted_password=null where id=$1",[u2]);
+await owner(u2);
+await assert.rejects(()=>activate(portal),/verified email and password/);
+await assert.rejects(()=>startTrial(portal),/verified email and password/);
+await root();
+await db.query("update auth.users set encrypted_password='synthetic-password-hash' where id=$1",[u2]);
+await owner(u2);
+const {endsAt:expiry,created}=await activate(portal);
+assert.equal(created,true);
+assert.deepEqual(await activate(portal),{endsAt:expiry,created:false});
+await root();
+await db.query("update auth.users set encrypted_password=null where id=$1",[u2]);
+await owner(u2);
+assert.equal((await access()).brandedClientPortal,true);
+assert.deepEqual(await activate(portal),{endsAt:expiry,created:false});
 assert.equal((await access()).products[portal].state,'trial');
-assert.deepEqual(await startTrial(portal),expiry);
+assert.equal(new Date(await startTrial(portal)).toISOString(),new Date(expiry).toISOString());
 assert.equal((await access()).products[branch].state,'eligible');
 assert.equal((await access()).brandedClientPortal,true);
 await assert.rejects(()=>scalar("select * from private.cleanma_standalone_trials"),/permission denied/);
