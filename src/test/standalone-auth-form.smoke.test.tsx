@@ -1,0 +1,34 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AuthPage } from '@/components/auth/AuthPage';
+const mocks=vi.hoisted(()=>({getSession:vi.fn().mockResolvedValue({data:{session:null},error:null}),signUp:vi.fn().mockResolvedValue({data:{session:null},error:null}),signInWithPassword:vi.fn()}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{auth:mocks}}));
+vi.mock('@/components/admin/OwnerLocale',()=>({OwnerLocalePicker:()=>null,useOwnerLocale:()=>({locale:'en-GB'})}));
+vi.mock('@/funcionario/CleanerLocale',()=>({CleanerLocalePicker:()=>null,useCleanerLocale:()=>({locale:'en-GB',t:(s:string)=>s})}));
+vi.mock('@/components/auth/PasswordRecovery',()=>({PasswordRecoveryLink:()=>null}));
+vi.mock('@/components/legal/LegalDocuments',()=>({AuthLegalFooter:()=>null}));
+afterEach(()=>{cleanup();vi.clearAllMocks();window.localStorage.clear()});
+it('shows the correct plan and requires email/password to sign up before trial activation',async()=>{
+ window.history.replaceState({},'','/admin/login?mode=signup&extra=advanced-multi-branch');
+ render(<AuthPage role="owner"/>);
+ const email=screen.getByRole('textbox',{name:'Email'}) as HTMLInputElement;
+ const password=screen.getByLabelText('Password') as HTMLInputElement;
+ expect(email.required).toBe(true);
+ expect(password.required).toBe(true);
+ expect(password.minLength).toBe(6);
+ expect(screen.getByText('Advanced Multi-branch')).toBeTruthy();
+ fireEvent.change(email,{target:{value:'owner@example.invalid'}});
+ fireEvent.change(password,{target:{value:'synthetic-example'}});
+ fireEvent.submit(screen.getByRole('button',{name:'Create account'}).closest('form')!);
+ await waitFor(()=>expect(mocks.signUp).toHaveBeenCalledWith({email:'owner@example.invalid',password:'synthetic-example',options:{emailRedirectTo:'https://cleanmaapp.com/admin/login?confirmed=1',data:{cleanma_owner_signup:{version:1,extra:'advanced-multi-branch'}}}}));
+ await screen.findByRole('status');
+ expect(password.value).toBe('');
+ expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+});
+it('preserves the selected plan when switching from sign-in to account creation',()=>{
+ window.history.replaceState({},'','/admin/login?next=%2Fadmin%2Fstandalone-products%3Fextra%3Dbranded-client-portal');
+ render(<AuthPage role="owner"/>);
+ expect(screen.getByText('Branded Client Portal')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'No account yet? Create one'}));
+ expect(screen.getByRole('button',{name:'Create account'})).toBeTruthy();
+});

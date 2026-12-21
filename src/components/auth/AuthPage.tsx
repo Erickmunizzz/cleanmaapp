@@ -1,27 +1,32 @@
 import {authTimeout} from '@/lib/auth-timeout';
 import {roleDestination} from '@/lib/role-destination';
-import {ownerLanding,ownerSignupKey,ownerSignupParameters} from '@/lib/owner-signup';
+import {ownerLanding,ownerSignupKey,ownerSignupParameters,standaloneIntent,type StandaloneExtra} from '@/lib/owner-signup';
 import { OwnerLocalePicker, useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { translateOwnerAuth } from "@/lib/owner-auth-messages";
 import { CleanerLocalePicker, useCleanerLocale } from "@/funcionario/CleanerLocale";
 import { PasswordRecoveryLink } from '@/components/auth/PasswordRecovery';
+import { StandaloneAuthLayout } from '@/components/auth/StandaloneAuthLayout';
 import {AuthLegalFooter} from '@/components/legal/LegalDocuments';
 import {useEffect,useState} from 'react';
 import {toast} from 'sonner';
 import {supabase} from '@/integrations/supabase/client';
 const input = "h-10 w-full rounded-xl border border-border bg-card px-3 text-[13.5px] outline-none focus:border-primary";
 
-export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
+export function AuthPage({role='owner',searchString}:{role?:'owner'|'cleaner';searchString?:string}) {
   const cleaner = useCleanerLocale();
   const owner = useOwnerLocale();
   const locale = role === "cleaner" ? cleaner.locale : owner.locale;
   const t = (text: string) => role === "cleaner"
     ? (text === "Email ou senha incorretos" && cleaner.locale.startsWith("en-") ? "Incorrect email or password." : cleaner.t(text))
     : translateOwnerAuth(owner.locale, text);
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup">(() =>
+    role==="owner" && new URLSearchParams(searchString).get("mode")==="signup" ? "signup" : "signin");
+  const [standalone, setStandalone] = useState<StandaloneExtra | null>(() =>
+    role==="owner" && searchString!==undefined ? standaloneIntent(new URLSearchParams(searchString)) : null);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const [email, setEmail] = useState("");
   const [remember,setRemember]=useState(true);
-  useEffect(()=>{try{setEmail(localStorage.getItem('cleanma:last-email')||'');setRemember(localStorage.getItem('cleanma:remember-email')!=='false')}catch{};if(role==='owner'&&new URLSearchParams(location.search).get('mode')==='signup')setMode('signup')},[role]);
+  useEffect(()=>{try{setEmail(localStorage.getItem('cleanma:last-email')||'');setRemember(localStorage.getItem('cleanma:remember-email')!=='false')}catch{};if(role==='owner'){const query=new URLSearchParams(searchString ?? location.search);setStandalone(standaloneIntent(query));if(query.get('mode')==='signup')setMode('signup')}},[role,searchString]);
   useEffect(()=>{
     let active=true;
     void finishSignIn(role,activeCheck).catch(reason=>{
@@ -46,11 +51,17 @@ export function AuthPage({role='owner'}:{role?:'owner'|'cleaner'}) {
       const res=await authTimeout(mode==='signin'
         ? supabase.auth.signInWithPassword({email:email.trim(),password})
         : supabase.auth.signUp({email:email.trim(),password,options}));
-      if(res.error){if(res.error.code==='invalid_credentials')throw Error('Email ou senha incorretos');throw res.error;}
-      if(!res.data.session){toast.success(t('Check your email to confirm your account.'));return;}
+      if(res.error){if(res.error.code==='invalid_credentials')throw Error('Email ou senha incorretos');if(standalone&&res.error.code==='email_not_confirmed')throw Error('Confirm your email before signing in to your trial.');throw res.error;}
+      if(!res.data.session){if(standalone){setAwaitingConfirmation(true);setPassword('');}else toast.success(t('Check your email to confirm your account.'));return;}
       if(!await finishSignIn(role))throw Error('Your account does not have an active workspace profile.');
     }catch(e){setError(authError(e));}finally{setBusy(false)}
   }
+
+  if (standalone) return <StandaloneAuthLayout plan={standalone} mode={mode} email={email} password={password}
+    remember={remember} busy={busy} awaitingConfirmation={awaitingConfirmation}
+    error={error === "Email ou senha incorretos" ? "Incorrect email or password." : error}
+    onEmail={setEmail} onPassword={setPassword} onRemember={setRemember} onSubmit={submit}
+    onSwitchMode={() => {setMode(mode === "signin" ? "signup" : "signin");setAwaitingConfirmation(false);setError("");}} />;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
