@@ -22,7 +22,7 @@ insert into public.companies values ('${c1}'),('${c2}');
 insert into auth.users(id,email_confirmed_at,email,encrypted_password) values ('${u1}',now(),'one@example.invalid','synthetic-password-hash'),('${u2}',now(),'two@example.invalid','synthetic-password-hash');
 insert into public.profiles values ('${u1}','${c1}','owner',true),('${u2}','${c2}','owner',true);
 `);
-for(const m of ['20261220060000_cleanma_paid_addon_entitlements.sql','20261221013000_cleanma_standalone_billing_ledger.sql','20261221013100_cleanma_standalone_owner_access.sql','20261221013200_cleanma_standalone_portal_records.sql','20261221013300_cleanma_standalone_free_trials.sql','20261221013400_cleanma_standalone_checkout.sql','20261221053630_cleanma_standalone_verified_trial.sql']){
+for(const m of ['20261220060000_cleanma_paid_addon_entitlements.sql','20261221013000_cleanma_standalone_billing_ledger.sql','20261221013100_cleanma_standalone_owner_access.sql','20261221013200_cleanma_standalone_portal_records.sql','20261221013300_cleanma_standalone_free_trials.sql','20261221013400_cleanma_standalone_checkout.sql','20261221054029_cleanma_standalone_verified_trial.sql']){
  await db.exec(await readFile('supabase/migrations/'+m,'utf8'));
 }
 const scalar=async(q,p=[])=>Object.values((await db.query(q,p)).rows[0])[0];
