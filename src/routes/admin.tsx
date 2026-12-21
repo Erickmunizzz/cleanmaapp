@@ -15,7 +15,10 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminLayout() {
-  const login=useRouterState({select:s=>s.location.pathname})==='/admin/login';
+  const path=useRouterState({select:s=>s.location.pathname});
+  const login=path==='/admin/login';
+  if(import.meta.env["VITE_CLEANMA_STANDALONE_WORKSPACE_ENABLED"]==="true" &&
+    ["/admin/standalone-products","/admin/branch-manager"].includes(path.replace(/\/$/,"")))return <Outlet/>;
   if(login)return <><Outlet/><OwnerLocaleProvider><OwnerInstallGuide /></OwnerLocaleProvider></>;
   return <OwnerLocaleProvider><OwnerWorkspace /></OwnerLocaleProvider>;
 }
