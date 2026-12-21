@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import handler from '../api/standalone-trial.js';
+import handler from '../api/standalone-billing.js';
 import { welcomeMail } from '../supabase/functions/standalone-trial-mail/message.ts';
 
 const company = '10000000-0000-4000-8000-000000000001';
@@ -50,7 +50,7 @@ function mock(t, overrides = {}) {
     }
     throw new Error('Unexpected destination, no network permitted');
   });
-  const post = async (body={sku}, origin='https://cleanmaapp.com') => {
+  const post = async (body={action:'start_trial',sku}, origin='https://cleanmaapp.com') => {
     const res = response();
     await handler({method:'POST',body,headers:{origin,authorization:'Bearer fake.jwt.token'}},res);
     return res;
@@ -73,9 +73,9 @@ test('bridge rejection keeps the trial active and does not resend on replay', as
 });
 test('invalid origin or a browser-chosen recipient cannot reach Auth, DB or mail', async (t) => {
   const {calls,post}=mock(t);
-  assert.equal((await post({sku},'https://attacker.invalid')).statusCode,403);
-  assert.equal((await post({sku,to:'other@example.invalid'})).statusCode,400);
-  assert.equal((await post({sku:'unknown'})).statusCode,400);
+  assert.equal((await post({action:'start_trial',sku},'https://attacker.invalid')).statusCode,403);
+  assert.equal((await post({action:'start_trial',sku,to:'other@example.invalid'})).statusCode,400);
+  assert.equal((await post({action:'start_trial',sku:'unknown'})).statusCode,400);
   assert.deepEqual(calls,[]);
 });
 test('unconfirmed email never reaches activation or mail', async (t) => {
@@ -101,4 +101,50 @@ test('welcome copy is product-specific, unbillable and uses a trusted owner deep
   assert.equal(welcomeMail({...base,to:'other@evil.invalid;'+email},'contact@cleanmaapp.com',inputDate.getTime()),null);
   assert.equal(welcomeMail({...base,sku:'__proto__'},'contact@cleanmaapp.com',inputDate.getTime()),null);
   assert.equal(welcomeMail({...base,endsAt:'2025-12-29T10:00:00Z'},'contact@cleanmaapp.com',inputDate.getTime()),null);
+});
+
+
+test('new trial action is allowed from app origin without widening billing origins', async (t) => {
+  const {calls,post}=mock(t);
+  const app='https://app.cleanmaapp.com';
+  assert.equal((await post({product:sku,quantity:1,action:'manage'},app)).statusCode,403);
+  assert.equal((await post({product:sku,quantity:1},app)).statusCode,403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await post({action:'start_trial',sku},app)).statusCode,200);
+  assert.ok(calls.some(path=>path.endsWith('/cleanma_standalone_activate_trial')));
+});
+
+test('canonical default and manage requests still dispatch only to billing', async (t) => {
+  const {calls,post}=mock(t);
+  process.env.CLEANMA_STANDALONE_STRIPE_MODE='live';
+  process.env.CLEANMA_STANDALONE_CHECKOUT_ENABLED='true';
+  process.env.CLEANMA_STANDALONE_PORTAL_PRICE_ID='price_Fixture';
+  process.env.STRIPE_PLATFORM_ACCOUNT_ID='acct_Fixture';
+  process.env.STRIPE_SECRET_KEY='test-placeholder';
+  process.env.SUPABASE_SERVICE_ROLE_KEY='test-placeholder';
+  const previous=globalThis.fetch;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const u=new URL(url);
+    if(u.pathname==='/v1/account') return Response.json({id:'acct_Fixture'});
+    if(u.pathname==='/v1/prices/price_Fixture') return Response.json({
+      id:'price_Fixture',active:true,livemode:true,currency:'gbp',unit_amount:2900,tax_behavior:'inclusive',
+      recurring:{interval:'month',interval_count:1},product:{active:true},
+    });
+    if(u.pathname.endsWith('_reserve_checkout')) {
+      assert.equal(JSON.parse(init.body).sku,sku);
+      return Response.json({state:'trial-required'});
+    }
+    if(u.pathname.endsWith('_management_customer')) {
+      assert.equal(JSON.parse(init.body).sku,sku);
+      return Response.json(null);
+    }
+    return previous(url,init);
+  });
+  const checkout=await post({product:sku,quantity:1});
+  assert.equal(checkout.statusCode,409);
+  assert.deepEqual(checkout.body,{blocked:'trial-required'});
+  const manage=await post({product:sku,quantity:1,action:'manage'});
+  assert.equal(manage.statusCode,409);
+  assert.deepEqual(manage.body,{blocked:'no-subscription'});
+  assert.equal(calls.some(path=>path.endsWith('/cleanma_standalone_activate_trial')||path.endsWith('/standalone-trial-mail')),false);
 });

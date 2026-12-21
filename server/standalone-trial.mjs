@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { body, env, json, origin, owner } from '../server/payments.mjs';
+import { env, json, owner } from './payments.mjs';
 
-const productionOrigins = new Set([origin, 'https://app.cleanmaapp.com']);
 const skuValues = new Set(['branded_client_portal', 'advanced_multibranch']);
 const mailbox = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -28,12 +27,8 @@ async function welcome(user, company, sku, endsAt) {
   return 'unavailable';
 }
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
-  if (!productionOrigins.has(req.headers.origin)) return json(res, 403, { error: 'Origin not allowed' });
-  let input;
-  try { input = await body(req); } catch { return json(res, 400, { error: 'Invalid product selection' }); }
-  if (!input || !skuValues.has(input.sku) || Object.keys(input).length !== 1) {
+export async function beginStandaloneTrial(req, res, input) {
+  if (!input || input.action !== 'start_trial' || !skuValues.has(input.sku) || Object.keys(input).length !== 2) {
     return json(res, 400, { error: 'Invalid product selection' });
   }
   try {

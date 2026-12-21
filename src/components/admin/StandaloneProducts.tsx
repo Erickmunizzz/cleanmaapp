@@ -273,10 +273,10 @@ export function StandaloneProducts() {
     if (starting || status?.state !== "eligible" || !session?.access_token) return;
     setStarting(true); setStartError("");
     try {
-      const response = await fetch("/api/standalone-trial", {
+      const response = await fetch("/api/standalone-billing", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer "+session.access_token },
-        body: JSON.stringify({ sku }),
+        body: JSON.stringify({ action: "start_trial", sku }),
       });
       if (!response.ok) {
         setStartError(response.status === 401 || response.status === 403

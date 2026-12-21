@@ -61,9 +61,9 @@ it.each([
  render(<StandaloneProducts />);
  fireEvent.click(screen.getByRole("button",{name:"Start free trial"}));
  await waitFor(()=>expect(fixture.refetch).toHaveBeenCalledTimes(1));
- expect(launch).toHaveBeenCalledWith("/api/standalone-trial",{
+ expect(launch).toHaveBeenCalledWith("/api/standalone-billing",{
    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer fixture-token"},
-   body:JSON.stringify({sku}),
+   body:JSON.stringify({action:"start_trial",sku}),
  });
  expect(fixture.rpc).not.toHaveBeenCalled();
 });
