@@ -5,6 +5,8 @@ import {initiateServiceCheckout,professionalServicePrices} from '../server/profe
 
 import {handlePortalInvoicePayment,portalInvoiceActions} from '../server/portal-invoice-payments.mjs';
 
+import {handlePublicService,operatorServiceRequests,publicServiceActions} from '../server/public-professional-services.mjs';
+
 const trialAppOrigin='https://app.cleanmaapp.com';
 
 export default async function handler(req,res){
@@ -14,6 +16,23 @@ export default async function handler(req,res){
  let input,bodyError;
  try{input=await body(req);}catch(error){bodyError=error;}
  if(input?.action==='start_trial')return beginStandaloneTrial(req,res,input);
+ if(publicServiceActions.has(input?.action)){
+  if(requestOrigin!==origin)return json(res,403,{error:'Origin not allowed'});
+  try{
+   const result=await handlePublicService(input,req.headers['x-vercel-forwarded-for']);
+   return json(res,200,result);
+  }catch(error){
+   const status={PUBLIC_SERVICE_INVALID:400,PUBLIC_SERVICE_CONFLICT:409,PUBLIC_SERVICE_RATE_LIMIT:429}[error.message]??503;
+   return json(res,status,{error:status===400?'Check your brief and contact details.':
+    status===409?'This reference belongs to a different brief. Reload and try again.':
+    status===429?'Too many requests. Please try again later.':'Briefs are temporarily unavailable.'});
+  }
+ }
+ if(input?.action==='public_service_operator_list'){
+  try{return json(res,200,await operatorServiceRequests(await owner(req),input));}
+  catch(error){return json(res,['UNAUTHORISED','OWNER_REQUIRED','PUBLIC_SERVICE_OPERATOR_REQUIRED'].includes(error.message)?403:503,{error:'Requests unavailable'});}
+ }
+
  if(portalInvoiceActions.has(input?.action)){
   try{
    const result=await handlePortalInvoicePayment(input);

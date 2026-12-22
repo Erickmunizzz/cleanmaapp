@@ -1,5 +1,6 @@
 import { useOwnerLocale } from "@/components/admin/OwnerLocale";
 import { translateOwnerSettings, type OwnerSettingsValues } from "@/lib/owner-settings-messages";
+import { PublicServiceBriefInbox } from "./PublicServiceBriefInbox";
 import { LegalSettingsCard } from "@/components/legal/LegalDocuments";
 import { useSubscription } from "./SubscriptionProvider";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -212,6 +213,7 @@ export function SettingsPage() {
         <span className="mt-auto flex items-center gap-1 pt-4 text-[12px] font-medium text-primary">{t("Configure")} <ArrowRight className="size-3.5" /></span>
       </Button>)}
     </div>
+    <PublicServiceBriefInbox />
     <div lang="en-GB"><LegalSettingsCard /></div>
     {finance && companyId && <ScopedFinanceSettings section={finance} companyId={companyId} close={() => setFinance(null)} />}
     <Dialog open={active !== null} onOpenChange={value => { if (!value) setActive(null); }}>

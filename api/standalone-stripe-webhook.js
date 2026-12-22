@@ -2,6 +2,7 @@ import {json,verifySignature} from '../server/payments.mjs';
 import {reconcileStandaloneEvent} from '../server/standalone-billing.mjs';
 import {reconcileProfessionalService,serviceEvents} from '../server/professional-services.mjs';
 import {isPortalInvoiceEvent,settlePortalInvoiceEvent} from '../server/portal-invoice-payments.mjs';
+import {isPublicServiceEvent,reconcilePublicService} from '../server/public-professional-services.mjs';
 export const config={api:{bodyParser:false}};
 const supported=new Set(['checkout.session.completed','checkout.session.expired','checkout.session.async_payment_succeeded',
  'customer.subscription.created','customer.subscription.updated','customer.subscription.deleted','customer.subscription.paused',
@@ -24,7 +25,8 @@ export default async function handler(req,res){
    if(isPortalInvoiceEvent(event))await settlePortalInvoiceEvent(event);
    return json(res,200,{received:true});
   }
-  if(serviceEvents.has(event?.type)&&event?.data?.object?.metadata?.cleanma_service_order)
+  if(isPublicServiceEvent(event))await reconcilePublicService(event);
+  else if(serviceEvents.has(event?.type)&&event?.data?.object?.metadata?.cleanma_service_order)
    await reconcileProfessionalService(event);
   else if(supported.has(event?.type))await reconcileStandaloneEvent(event);
   return json(res,200,{received:true});
