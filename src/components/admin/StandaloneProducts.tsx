@@ -15,6 +15,7 @@ import { ScheduledReportSettings } from "./ScheduledReportSettings";
 import { OwnerBranches } from "./Branches";
 import { ProfessionalServices } from "./ProfessionalServices";
 import { ClientPortalBrandingSettings } from "./ClientPortalBrandingSettings";
+import { cleanMaPortalOrigin, PortalUrlName } from "./PortalUrlName";
 import { supabase } from "@/integrations/supabase/client";
 import { standalonePath, type StandaloneExtra } from "@/lib/owner-signup";
 import { Button } from "@/components/ui/button";
@@ -444,8 +445,9 @@ function StandalonePortal({companyId}: {companyId: string}) {
     <StandaloneClientInbox companyId={companyId} />
     {import.meta.env["VITE_CLEANMA_PORTAL_ACKNOWLEDGMENTS_ENABLED"] === "true" && <OwnerPortalSignatureDomain companyId={companyId} customers={portal.data?.customers ?? []} />}
     <div className="grid items-start gap-4 lg:grid-cols-2">
-      <div id="portal-branding" className="min-w-0 scroll-mt-6">
+      <div id="portal-branding" className="min-w-0 space-y-4 scroll-mt-6">
         <ClientPortalBrandingSettings key={companyId} companyId={companyId} />
+        <PortalUrlName key={companyId} companyId={companyId} />
       </div>
       <div className={card}>
         <h2 className="text-xl font-semibold">Add a customer</h2>
@@ -485,14 +487,18 @@ function StandalonePortal({companyId}: {companyId: string}) {
         const customer=fields.get("customer");
         const useDomain=fields.get("use-custom-domain")==="on";
         void perform(async()=>{
-          const token=await rpc<string>("cleanma_standalone_portal_issue_link",{customer});
-          const url=new URL("/client-portal",useDomain && customHost ? "https://"+customHost : window.location.origin);
+          const named = useDomain && customHost ? null : await rpc<{ token: string; brand: string | null }>(
+            "cleanma_issue_named_portal_link", {customer});
+          const token = named ? named.token : await rpc<string>("cleanma_standalone_portal_issue_link",{customer});
+          const origin = useDomain && customHost ? "https://"+customHost : named?.brand ? cleanMaPortalOrigin : window.location.origin;
+          const url=new URL("/client-portal",origin);
+          if (named?.brand) url.searchParams.set("brand", named.brand);
           url.searchParams.set("token",token);
           setLink(url.href); setStatus("Link created.");
         });
       }}>
         <h3 className="text-xl font-semibold">Share the portal</h3>
-        <p className="text-sm text-muted-foreground">Links expire after seven days. Share only with the intended customer.</p>
+        <p className="text-sm text-muted-foreground">Links expire after seven days. Share only with the intended customer. If you’ve saved a URL name, CleanMa links will include it.</p>
         <CustomerSelect label="Portal link customer" customers={portal.data?.customers ?? []} />
         {customHost && <label className="flex gap-2 text-sm"><input type="checkbox" name="use-custom-domain" />Use {customHost}</label>}
         <Button disabled={busy}>Create access link</Button>

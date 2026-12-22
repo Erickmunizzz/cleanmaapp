@@ -7,6 +7,7 @@ import { useAdminSession } from "./AdminSession";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { resolvePortalBranding } from "@/lib/client-portal-branding";
+import { isPortalUrlName } from "./PortalUrlName";
 import { StandaloneClientActions, useStandaloneClientActions } from "./StandaloneClientInteractions";
 import { PortalDeliveryVisits } from "./PortalDeliveryVisits";
 import { PortalMonthlyReport } from "./PortalMonthlyReport";
@@ -37,14 +38,17 @@ export function ClientPortalAdmin(){
  async function revoke(id:string){const r=await db.from("client_portal_links").delete().eq("id",id).eq("company_id",company.data);if(r.error)toast.error("Access could not be revoked.");else await client.invalidateQueries({queryKey:["client_portal_links",company.data]});}
  return <div className="space-y-5"><h1 className="text-[28px] font-bold">Client Portal</h1><p className="text-sm text-muted-foreground">Read-only customer access to their own jobs. Links expire after 7 days. Share privately: anyone with the link can view these records.</p>{company.isError||customers.isError||links.isError?<p role="alert">Portal settings could not be loaded.</p>:customers.isPending||links.isPending?<p role="status">Loading customers…</p>:<><div className="flex flex-wrap gap-3"><select aria-label="Customer" className="rounded-xl border bg-card p-2" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Select a customer</option>{customers.data.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><Button disabled={!selected||busy} onClick={()=>void create()}>Create access link</Button></div>{!customers.data.length&&<p className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">No customers yet. Add a customer before creating portal access.</p>}{newUrl&&<div className="rounded-xl border bg-card p-4"><label className="text-sm">New portal link<input readOnly aria-label="New portal link" className="mt-2 w-full rounded border p-2" value={newUrl}/></label></div>}{links.data.map(l=><div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><div>{customers.data.find(c=>c.id===l.client_id)?.name||"Customer"}<p className="text-xs text-muted-foreground">Expires {new Date(l.expires_at).toLocaleString("en-GB")}</p></div><Button variant="outline" onClick={()=>void revoke(l.id)}>Revoke access</Button></div>)}</>}</div>;
 }
-export function ExternalClientPortal({ token }: { token: string }) {
-  const valid = /^[0-9a-f-]{36}$/i.test(token);
+export function ExternalClientPortal({ token, brand: urlName = null }: { token: string; brand?: string | null }) {
+  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)
+    && (urlName === null || isPortalUrlName(urlName));
   const result = useQuery({
-    queryKey: ["external-client-portal", token],
+    queryKey: ["external-client-portal", token, urlName],
     enabled: valid,
     refetchInterval: 30000,
     queryFn: async () => {
-      const response = await db.rpc("read_client_portal", { access_token: token });
+      const response = urlName === null
+        ? await db.rpc("read_client_portal", { access_token: token })
+        : await db.rpc("cleanma_read_named_portal", { access_token: token, url_name: urlName });
       if (response.error) throw response.error;
       return response.data as {
         customer: string;
@@ -53,7 +57,9 @@ export function ExternalClientPortal({ token }: { token: string }) {
       } | null;
     },
   });
-  const context = useStandaloneClientActions(token);
+  // A wrong or unverified URL name must not activate secondary guest RPCs.
+  const workspaceToken = valid && (urlName === null || (!result.isError && result.data)) ? token : "";
+  const context = useStandaloneClientActions(workspaceToken);
   const brandedWorkspace = !context.isError && context.data === true;
   const brand = valid && !result.isError ? resolvePortalBranding(result.data?.branding) : null;
   return <main className="mx-auto max-w-3xl space-y-5 p-6">
@@ -64,7 +70,7 @@ export function ExternalClientPortal({ token }: { token: string }) {
     </header> : <h1 className="text-2xl font-bold">CleanMa · Client Portal</h1>}
     {!valid ? <p>Invalid access link.</p> : result.isPending ? <p role="status">Loading your jobs…</p>
       : result.isError ? <p role="alert">Portal could not be loaded.</p>
-      : !result.data ? <p>This link has expired or been revoked. Contact your service provider.</p>
+      : !result.data ? <p>This link is invalid, expired or revoked. Contact your service provider.</p>
       : <>
         <h2 className="text-xl">{result.data.customer}</h2>
         {brandedWorkspace ? <>
