@@ -8,8 +8,9 @@ import { supabase } from "@/integrations/supabase/client";
 const db = supabase as unknown as SupabaseClient;
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+const hostedStripeInvoice = /^https:\/\/invoice\.stripe\.com\/i\/acct_[A-Za-z0-9]+\/live_[A-Za-z0-9_-]+(?:\?s=[A-Za-z0-9_-]+)?$/;
 const statusLabel = { sent: "Sent", overdue: "Overdue", paid: "Paid" };
-type Invoice = { invoice_number: string; amount: number; status: keyof typeof statusLabel; due_date: string };
+type Invoice = { invoice_number: string; amount: number; status: keyof typeof statusLabel; due_date: string; hosted_payment_url?: string | null };
 type OwnerInvoice = Invoice & { id: string; published: boolean };
 
 function InvoiceDetails({ invoice }: { invoice: Invoice }) {
@@ -23,6 +24,7 @@ export function OwnerPortalInvoiceSharing({ companyId, customers }: { companyId:
   const [customer, setCustomer] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
   const list = useQuery({
     queryKey: ["standalone-owner-portal-invoices", companyId, customer],
     enabled: !!customer,
@@ -49,12 +51,28 @@ export function OwnerPortalInvoiceSharing({ companyId, customers }: { companyId:
       setBusy(null);
     }
   }
+  async function saveLink(invoice: OwnerInvoice, payment_url: string | null, confirmed: boolean) {
+    if (busy) return;
+    setBusy(invoice.id);
+    setNotice("");
+    try {
+      const { data, error } = await db.rpc("cleanma_set_portal_hosted_invoice", { invoice: invoice.id, payment_url, confirmed });
+      if (error || data !== true) throw new Error("Link unavailable");
+      await list.refetch();
+      setEditing(null);
+      setNotice(payment_url ? "Stripe payment link shared with this customer." : "Payment link removed from the portal.");
+    } catch {
+      setNotice("Could not save the link. Check that it is a live Stripe hosted invoice and that the invoice is shared.");
+    } finally {
+      setBusy(null);
+    }
+  }
   if (!customers.length) return null;
   return <section aria-label="Portal invoice sharing" className="space-y-3 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-5">
     <h3 className="font-semibold text-slate-950">Share invoice history</h3>
-    <p className="text-sm text-slate-600">Choose which issued invoice summaries appear in a customer’s link. This does not send an invoice or collect payment.</p>
+    <p className="text-sm text-slate-600">Choose which issued invoices appear in a customer’s portal. You can add your own Stripe hosted invoice link after sharing. Confirm payment in Stripe and update the status in CleanMa.</p>
     <label className="block text-sm font-medium text-slate-900">Invoice customer
-      <select value={customer} onChange={event => { setCustomer(event.target.value); setNotice(""); }}
+      <select value={customer} onChange={event => { setCustomer(event.target.value); setEditing(null); setNotice(""); }}
         className="mt-1 block w-full rounded-xl border bg-white px-3 py-2" disabled={busy !== null}>
         <option value="">Select a customer</option>
         {customers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -68,6 +86,25 @@ export function OwnerPortalInvoiceSharing({ companyId, customers }: { companyId:
         <Button type="button" variant="outline" disabled={busy !== null}
           aria-label={(invoice.published ? "Hide " : "Share ") + invoice.invoice_number}
           onClick={() => void toggle(invoice)}>{invoice.published ? "Hide from portal" : "Share to portal"}</Button>
+        {invoice.published && invoice.status !== "paid" && <Button type="button" variant="outline" disabled={busy !== null}
+          onClick={() => setEditing(editing === invoice.id ? null : invoice.id)}>{invoice.hosted_payment_url ? "Edit Stripe payment link" : "Add Stripe payment link"}</Button>}
+        {editing === invoice.id && invoice.published && invoice.status !== "paid" && <form className="w-full space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={event=>{
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          void saveLink(invoice, String(fields.get("payment_url") ?? "").trim(), fields.get("confirmed") === "on");
+        }}>
+          <label className="block text-sm font-medium">Stripe hosted invoice link
+            <input className="mt-1 w-full rounded-lg border bg-background px-3 py-2" type="url" name="payment_url"
+              required maxLength={700} defaultValue={invoice.hosted_payment_url ?? ""} autoComplete="off"
+              placeholder="https://invoice.stripe.com/i/…" />
+          </label>
+          <label className="flex items-start gap-2 text-sm"><input name="confirmed" type="checkbox" required className="mt-1" />
+            This live invoice is from our own Stripe account, for this customer and this amount.</label>
+          <div className="flex flex-wrap gap-2"><Button disabled={busy !== null}>Save payment link</Button>
+            {invoice.hosted_payment_url && <Button type="button" variant="ghost" disabled={busy !== null}
+              onClick={() => void saveLink(invoice, null, false)}>Remove link</Button>}
+          </div>
+        </form>}
       </li>
     )}</ul>}
     {list.data?.length === 0 && <p className="text-sm text-slate-600">No issued invoices to share for this customer.</p>}
@@ -131,7 +168,12 @@ export function ExternalPortalInvoiceHistory({ token }: { token: string }) {
       <ul className="divide-y rounded-xl border px-3">{list.data.map(invoice =>
         <li key={invoice.invoice_number} className="flex flex-wrap items-center justify-between gap-2 py-3">
           <InvoiceDetails invoice={invoice} />
-          {paymentOptions.data&&invoice.status!=="paid"&&invoice.amount>=1&&invoice.amount<=999999.99&&
+          {invoice.status !== "paid" && invoice.hosted_payment_url && hostedStripeInvoice.test(invoice.hosted_payment_url) &&
+            <Button asChild variant="outline"><a href={invoice.hosted_payment_url} target="_blank" rel="noopener noreferrer"
+              aria-label={"Pay invoice "+invoice.invoice_number+" on Stripe"}>
+              <LockKeyhole className="size-4" aria-hidden="true" /> Pay invoice on Stripe
+            </a></Button>}
+          {!invoice.hosted_payment_url&&paymentOptions.data&&invoice.status!=="paid"&&invoice.amount>=1&&invoice.amount<=999999.99&&
             <Button type="button" variant="outline" disabled={paying!==null}
               aria-label={"Pay invoice "+invoice.invoice_number} onClick={()=>void pay(invoice)}>
               <LockKeyhole className="size-4" aria-hidden="true" /> {paying===invoice.invoice_number?"Opening Stripe…":"Pay invoice"}
