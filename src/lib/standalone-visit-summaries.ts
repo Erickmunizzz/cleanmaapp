@@ -40,11 +40,12 @@ export function nextBranchWeek(visits: readonly ScheduledVisit[], now: Date) {
 
 type PortalVisit = { customer_id: string; title: string; scheduled_date: string; status: "scheduled" | "completed" };
 
-export function makePrintableVisits(doc: Document, customerName: string, customerId: string, visits: readonly PortalVisit[]) {
+export function makePrintableVisits(doc: Document, customerName: string, customerId: string,
+  visits: readonly PortalVisit[], presentation?: { title: string; caption: string; accent?: string; logo?: string }) {
   const applicable = visits.filter(visit => visit.customer_id === customerId && Number.isFinite(Date.parse(visit.scheduled_date)));
   if (!applicable.length) return false;
 
-  doc.title = "Client visit summary";
+  doc.title = presentation?.title ?? "Client visit summary";
   doc.documentElement.lang = "en-GB";
   function add(parent: HTMLElement, tag: string, value?: string) {
     const element = doc.createElement(tag);
@@ -62,9 +63,16 @@ export function makePrintableVisits(doc: Document, customerName: string, custome
     @media print { body { margin: 0; padding: 0; } button { display: none; } }`;
   const main = add(doc.body, "main");
   const header = add(main, "header");
-  add(header, "h1", "Client visit summary");
+  if (presentation?.accent && /^#[0-9a-f]{6}$/i.test(presentation.accent)) header.style.borderTopColor = presentation.accent;
+  if (presentation?.logo) {
+    const logo = add(header, "img") as HTMLImageElement;
+    logo.src = presentation.logo;
+    logo.alt = "Service provider logo";
+    logo.style.cssText = "display:block;max-width:180px;max-height:68px;margin-bottom:8px";
+  }
+  add(header, "h1", doc.title);
   add(header, "h2", customerName);
-  add(header, "p", "Latest available portal visits · UK time");
+  add(header, "p", presentation?.caption ?? "Latest available portal visits · UK time");
   const table = add(main, "table");
   const headerRow = add(add(table, "thead"), "tr");
   for (const label of ["Visit", "Date & time", "Status"]) {

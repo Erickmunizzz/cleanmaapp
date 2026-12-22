@@ -1,3 +1,6 @@
+import { BranchWorkforce } from "./BranchWorkforce";
+import { BranchGovernance, useBranchGovernance } from "./BranchGovernance";
+import { BranchOperations } from "./BranchOperations";
 import { nextBranchWeek } from "@/lib/standalone-visit-summaries";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -98,7 +101,7 @@ export function BranchWorkspace() {
         </> : <Select name="branch" label="Branch" options={choices} value={branch} onChange={setBranch} />}
         <Button variant="ghost" onClick={() => void supabase.auth.signOut().then(({ error: signOutError }) => { if (signOutError) setError(errorText(signOutError)); })}>Sign out</Button>
       </section>
-      {branch && <BranchSchedule key={branch} id={branch} />}
+      {branch && <BranchSchedule key={account + ":" + branch} id={branch} managerAccount={account} />}
     </>}
   </main>;
 }
@@ -147,7 +150,14 @@ export function OwnerBranches({standalone=false}: {standalone?: boolean} = {}) {
   </section>;
 }
 
-function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id: string; owner?: OwnerData; refreshOwner?: () => Promise<void>; showWorkload?: boolean }) {
+function BranchSchedule({ id, owner, refreshOwner, showWorkload = false, managerAccount }: { id: string; owner?: OwnerData; refreshOwner?: () => Promise<void>; showWorkload?: boolean; managerAccount?: string }) {
+  const viewer = managerAccount ?? "owner";
+  const [openGovernance,setOpenGovernance] = useState(false);
+  const showGovernance = Boolean(managerAccount || (owner && showWorkload && openGovernance));
+  const governance = useBranchGovernance(id, viewer, showGovernance);
+  const caps = !governance.isError ? governance.data?.permissions : undefined;
+  const mayCreate = Boolean(owner || caps?.create_visits);
+  const mayEdit = Boolean(owner || caps?.edit_visits);
   const [data, setData] = useState<Schedule | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -156,6 +166,8 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
   const [editing, setEditing] = useState<Visit | null>(null);
   const [scheduleTeam, setScheduleTeam] = useState("");
   const [scheduleCleaner, setScheduleCleaner] = useState("");
+  const [showOperations,setShowOperations] = useState(false);
+  const [showWorkforce,setShowWorkforce] = useState(false);
   async function load() {
     try { setData(await rpc<Schedule>("cleanma_branch_schedule", { branch: id })); }
     catch (e) { setData(null); throw e; }
@@ -167,7 +179,7 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
     const values = new FormData(element);
     try {
       await rpc("cleanma_branch_owner_config", { branch: id, action, target: values.get("target"), team: values.get("team"), label: values.get("label") });
-      await Promise.all([load(), refreshOwner?.()]); element.reset(); setNotice("Branch settings saved.");
+      await Promise.all([load(), refreshOwner?.(), showGovernance ? governance.refetch() : undefined]); element.reset(); setNotice("Branch settings saved.");
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -183,7 +195,7 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
       if (instant.getHours() !== hours || instant.getMinutes() !== mins) throw new Error("This local time does not exist. Choose another time.");
       await rpc("cleanma_save_branch_visit", { branch: id, team, customer: values.get("customer"), cleaner: values.get("cleaner"),
         visit_title: values.get("title"), starts_at: instant.toISOString(), minutes: Number(values.get("minutes")), existing_job: editing?.id ?? null });
-      await load(); setEditing(null); setTeam(""); element.reset(); setNotice("Visit saved.");
+      await load(); if (showGovernance) void governance.refetch(); setEditing(null); setTeam(""); element.reset(); setNotice("Visit saved.");
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
   const standaloneView = Boolean(owner && showWorkload);
@@ -231,6 +243,13 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
             </form></li>)}</ul>}
         </div>)}
       </section>}
+      {standaloneView && owner && <section className={standaloneBox}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-xl font-semibold">Branch operations</h2><p className="text-sm text-slate-600">Inventory, transfers, inspections and postcode territories.</p></div>
+          <Button type="button" variant="outline" aria-expanded={showOperations} onClick={()=>setShowOperations(value=>!value)}>{showOperations?"Hide operations":"Open operations"}</Button>
+        </div>
+        {showOperations && <BranchOperations key={id} branch={id} branches={owner.branches.filter(item=>item.enabled)} customers={data.customers} />}
+      </section>}
       <section id={standaloneView ? "branch-schedule" : undefined} className={standaloneView ? standaloneBox+" scroll-mt-6" : box}>
         <h2 className="text-xl font-semibold">Branch schedule</h2>
         {week && <div className="rounded-2xl border border-blue-100 bg-blue-50/80 p-3 sm:p-4">
@@ -241,7 +260,8 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
             <div className="rounded-xl bg-white p-2.5 ring-1 ring-blue-100 sm:p-3"><dt>Scheduled time</dt><dd className="mt-1 text-xl font-semibold text-blue-950 tabular-nums">{Math.floor(week.minutes / 60)}h {week.minutes % 60}m</dd></div>
           </dl>
         </div>}
-        {data.customers.length === 0 || data.teams.length === 0
+        {!owner && !mayCreate && !mayEdit && <p className="text-sm text-slate-600">This schedule is read-only for your account.</p>}
+        {(editing ? mayEdit : mayCreate) && (data.customers.length === 0 || data.teams.length === 0
           ? <p className="text-sm">Assign a customer and a team before scheduling visits.</p>
           : <form key={editing?.id ?? "new"} onSubmit={save} className="grid items-end gap-3 sm:grid-cols-2">
             <h3 className="font-semibold sm:col-span-2">{editing ? "Edit visit" : "Schedule a visit"}</h3>
@@ -253,7 +273,7 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
             <label className="block text-sm">Time (this device’s time zone)<Input name="time" type="time" defaultValue={editTime} required /></label>
             <label className="block text-sm">Duration in minutes<Input name="minutes" type="number" min={1} max={960} defaultValue={editing?.duration_minutes ?? 60} required /></label>
             <div className="flex gap-2"><Button type="submit" disabled={busy || !selected?.staff.length}>{editing ? "Save changes" : "Schedule visit"}</Button>{editing && <Button type="button" variant="outline" onClick={() => {setEditing(null);setTeam("");}}>Cancel</Button>}</div>
-          </form>}
+          </form>)}
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">Showing up to 200 visits, from 14 days ago to 90 days ahead. Times below are UK time.</p>
           {standaloneView && loadedVisits.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
@@ -275,10 +295,25 @@ function BranchSchedule({ id, owner, refreshOwner, showWorkload = false }: { id:
           {loadedVisits.length > 0 && !filteredVisits.length && <p className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-700">No visits match these filters.</p>}
           {filteredVisits.map(visit => <article key={visit.id} className={`flex flex-wrap items-center justify-between gap-2 ${standaloneView ? "rounded-xl" : "rounded-md"} border border-border p-3 text-sm`}>
             <div className={standaloneView ? "min-w-0 break-words" : undefined}><p className="font-semibold">{visit.title}</p><p>{london.format(new Date(visit.scheduled_date))} · {visit.customer} · {visit.cleaner} · {visit.team} · {visit.status.replaceAll("_"," ")}</p></div>
-            {visit.status === "scheduled" && new Date(visit.scheduled_date)>new Date() && <Button variant="outline" size="sm" onClick={() => { setEditing(visit);setTeam(visit.team_id); }}>Edit</Button>}
+            {mayEdit && visit.status === "scheduled" && new Date(visit.scheduled_date)>new Date() && <Button variant="outline" size="sm" onClick={() => { setEditing(visit);setTeam(visit.team_id); }}>Edit</Button>}
           </article>)}
         </div>
       </section>
+      {standaloneView && <section className={standaloneBox}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="text-xl font-semibold">Workforce and cover</h2><p className="text-sm text-slate-600">Review missed arrivals, recorded overtime and available replacement staff.</p></div>
+          <Button type="button" variant="outline" aria-expanded={showWorkforce} onClick={()=>setShowWorkforce(value=>!value)}>{showWorkforce?"Hide workforce":"Open workforce"}</Button>
+        </div>
+        {showWorkforce && <BranchWorkforce key={id} branchId={id} onAssignment={()=>void load().catch(e=>setError(errorText(e)))} />}
+      </section>}
+      {standaloneView && <div className={standaloneBox}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="text-xl font-semibold">Manager permissions and approvals</h2><p className="text-sm text-slate-600">Review scoped access, change history and pending decisions.</p></div>
+          <Button type="button" variant="outline" aria-expanded={openGovernance} onClick={()=>setOpenGovernance(value=>!value)}>{openGovernance?"Hide governance":"Open governance"}</Button>
+        </div>
+        {openGovernance && <BranchGovernance branch={id} viewer={viewer} />}
+      </div>}
+      {managerAccount && <BranchGovernance branch={id} viewer={viewer} />}
     </>}
   </section>;
 }

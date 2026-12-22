@@ -10,7 +10,8 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
     isPending: false,
     isError: false,
-    data: queryKey[0] === "standalone-portal" ? mocks.portal : {
+    data: queryKey[0] === "standalone-portal" ? mocks.portal :
+      ["cleanma-client-actions-owner", "standalone-owner-portal-invoices", "standalone-owner-documents", "owner-portal-photo-pairs"].includes(String(queryKey[0])) ? [] : {
       companyId: "fixture-company",
       brandedClientPortal: true,
       additionalBranches: 1,

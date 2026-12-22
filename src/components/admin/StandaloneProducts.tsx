@@ -1,9 +1,19 @@
+import { BranchFinancials } from "./BranchFinancials";
+import { BranchControlCentre } from "./BranchControlCentre";
+import { OwnerPortalSignatureDomain, usablePortalHostname, useOwnerPortalDomain } from "./PortalSignatureDomain";
+import { PortalDeliverySettings } from "./PortalDeliverySettings";
+import { OwnerPortalVisitPhotos } from "./PortalVisitPhotos";
+import { OwnerPortalDocuments } from "./PortalDocumentCentre";
+import { OwnerPortalInvoiceSharing } from "./PortalInvoiceHistory";
+import { StandaloneClientInbox } from "./StandaloneClientInteractions";
 import { makePrintableVisits } from "@/lib/standalone-visit-summaries";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Building2, CalendarDays, Check, Clock3, CreditCard, IdCard, Link2, LockKeyhole, Palette, ShieldCheck, UsersRound } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAdminSession } from "./AdminSession";
+import { ScheduledReportSettings } from "./ScheduledReportSettings";
 import { OwnerBranches } from "./Branches";
+import { ProfessionalServices } from "./ProfessionalServices";
 import { ClientPortalBrandingSettings } from "./ClientPortalBrandingSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { standalonePath, type StandaloneExtra } from "@/lib/owner-signup";
@@ -34,7 +44,7 @@ const productDesign = {
     price: "£29",
     cadence: "per month",
     icon: IdCard,
-    features: ["Your logo and colours", "Upcoming visits and completed work", "Private links you can revoke"],
+    features: ["Show before-and-after photos in your own branded portal", "Share recorded proof of service and monthly visit PDFs", "Collect feedback and requests in one client inbox", "Keep documents and visits behind revocable customer links"],
     overview: "Keep your clients informed without sending the same update twice.",
     steps: [
       { label: "Brand your portal", detail: "Add your logo and choose your colours.", href: "#portal-branding", icon: Palette },
@@ -49,7 +59,7 @@ const productDesign = {
     price: "£39",
     cadence: "per additional branch / month",
     icon: Building2,
-    features: ["Branch-specific manager access", "Dedicated teams and schedules", "One overview across branches"],
+    features: ["Compare branches from one dashboard", "Spot missed check-ins and find available cover", "Track labour costs, budgets and reviewed branch margins", "Give every manager access only to assigned branches"],
     overview: "Plan work by branch and see what your teams have coming up.",
     steps: [
       { label: "Add people and clients", detail: "Build your branch roster and customer list.", href: "#branch-setup", icon: UsersRound },
@@ -299,8 +309,11 @@ export function StandaloneProducts() {
       </WorkspaceHeader>
       <WorkspaceGuide selected={chosen} />
       {checkoutError && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert">{checkoutError}</p>}
-      {chosen===portalSlug ? <StandalonePortal key={profile.companyId} companyId={profile.companyId} /> :
-        <StandaloneBranches key={profile.companyId} additional={profile.additionalBranches} />}
+      {chosen===portalSlug ? <>
+        <StandalonePortal key={profile.companyId} companyId={profile.companyId} />
+        <ProfessionalServices accessToken={session.access_token} companyId={profile.companyId} />
+      </> :
+        <StandaloneBranches key={profile.companyId} companyId={profile.companyId} additional={profile.additionalBranches} />}
     </> : status?.state==="eligible" ? <PlanOffer selected={chosen}>
       <Button type="button" className={primaryAction} disabled={starting} onClick={()=>void beginTrial()}>
         {starting ? "Starting…" : "Start free trial"} <ArrowRight className="size-4" aria-hidden="true" />
@@ -343,10 +356,25 @@ function RegisterRecord({ product, kind, onSaved }: { product: Product; kind: "c
   </form>;
 }
 
-function StandaloneBranches({ additional }: { additional: number }) {
+function StandaloneBranches({ additional, companyId }: { additional: number; companyId: string }) {
   const [revision,setRevision] = useState(0);
+  const [financeOpen,setFinanceOpen] = useState(false);
   const refresh=()=>setRevision(value=>value+1);
   return <>
+    <nav aria-label="Multi-branch workspace" className="flex flex-wrap gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-2">
+      {[
+        ["#branch-control", "Control centre"], ["#branch-finances", "Finance"], ["#branch-workspace", "Branches & teams"],
+        ["#branch-setup", "Add customers or staff"],
+      ].map(([href, title]) => <a key={href} href={href} className="rounded-lg px-3 py-2 text-sm font-medium text-blue-950 hover:bg-white focus-visible:outline-2 focus-visible:outline-blue-700">{title}</a>)}
+    </nav>
+    <BranchControlCentre key={revision} companyId={companyId} />
+    <section id="branch-finances" className={card+" scroll-mt-6"}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-xl font-semibold">Branch finance</h2><p className={quiet}>Profit and margin, labour costs, monthly budgets and targets.</p></div>
+        <Button type="button" variant="outline" aria-expanded={financeOpen} onClick={()=>setFinanceOpen(value=>!value)}>{financeOpen?"Hide finance":"Open finance"}</Button>
+      </div>
+      {financeOpen && <BranchFinancials key={revision} companyId={companyId} />}
+    </section>
     <section id="branch-setup" className={card+" scroll-mt-6"}>
       <div className="flex items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-800"><UsersRound className="size-5" aria-hidden="true" /></span>
@@ -362,10 +390,13 @@ function StandaloneBranches({ additional }: { additional: number }) {
       </div>
     </section>
     <OwnerBranches key={revision} standalone />
+    {import.meta.env["VITE_CLEANMA_SCHEDULED_REPORTS_ENABLED"] === "true" && <ScheduledReportSettings />}
   </>;
 }
 
 function StandalonePortal({companyId}: {companyId: string}) {
+  const domain = useOwnerPortalDomain(companyId);
+  const customHost = import.meta.env["VITE_CLEANMA_CUSTOM_PORTAL_DOMAINS_ENABLED"] === "true" && !domain.isError ? usablePortalHostname(domain.data) : null;
   const cache = useQueryClient();
   const key = ["standalone-portal",companyId];
   const portal = useQuery({queryKey:key,queryFn:()=>rpc<Portal>("cleanma_standalone_portal_overview")});
@@ -410,6 +441,8 @@ function StandalonePortal({companyId}: {companyId: string}) {
         <dd className="mt-1 text-2xl font-bold tracking-tight text-slate-950 tabular-nums">{amount}</dd>
       </div>)}
     </dl>}
+    <StandaloneClientInbox companyId={companyId} />
+    {import.meta.env["VITE_CLEANMA_PORTAL_ACKNOWLEDGMENTS_ENABLED"] === "true" && <OwnerPortalSignatureDomain companyId={companyId} customers={portal.data?.customers ?? []} />}
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <div id="portal-branding" className="min-w-0 scroll-mt-6">
         <ClientPortalBrandingSettings key={companyId} companyId={companyId} />
@@ -448,10 +481,12 @@ function StandalonePortal({companyId}: {companyId: string}) {
       </form>
       <form id="portal-share" className={card+" scroll-mt-6"} onSubmit={event=>{
         event.preventDefault();
-        const customer=new FormData(event.currentTarget).get("customer");
+        const fields=new FormData(event.currentTarget);
+        const customer=fields.get("customer");
+        const useDomain=fields.get("use-custom-domain")==="on";
         void perform(async()=>{
           const token=await rpc<string>("cleanma_standalone_portal_issue_link",{customer});
-          const url=new URL("/client-portal",window.location.origin);
+          const url=new URL("/client-portal",useDomain && customHost ? "https://"+customHost : window.location.origin);
           url.searchParams.set("token",token);
           setLink(url.href); setStatus("Link created.");
         });
@@ -459,6 +494,7 @@ function StandalonePortal({companyId}: {companyId: string}) {
         <h3 className="text-xl font-semibold">Share the portal</h3>
         <p className="text-sm text-muted-foreground">Links expire after seven days. Share only with the intended customer.</p>
         <CustomerSelect label="Portal link customer" customers={portal.data?.customers ?? []} />
+        {customHost && <label className="flex gap-2 text-sm"><input type="checkbox" name="use-custom-domain" />Use {customHost}</label>}
         <Button disabled={busy}>Create access link</Button>
         {link && <label className="block text-sm">New access link<Input value={link} readOnly autoComplete="off" onFocus={event=>event.currentTarget.select()} /></label>}
       </form>
@@ -509,6 +545,11 @@ function StandalonePortal({companyId}: {companyId: string}) {
         </li>)}</ul>
       </> : <p className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-700">No portal visits yet. Add a customer, then publish their first visit.</p>}
     </section>}
+    {import.meta.env["VITE_CLEANMA_SCHEDULED_REPORTS_ENABLED"] === "true" && <ScheduledReportSettings customers={portal.data?.customers ?? []} />}
+    <OwnerPortalInvoiceSharing companyId={companyId} customers={portal.data?.customers ?? []} />
+    <OwnerPortalDocuments companyId={companyId} customers={portal.data?.customers ?? []} />
+    <PortalDeliverySettings companyId={companyId} visits={portal.data?.visits ?? []} customers={portal.data?.customers ?? []} />
+    <OwnerPortalVisitPhotos companyId={companyId} visits={portal.data?.visits ?? []} />
     {!!portal.data?.links.length && <section className={card}><h3 className="text-xl font-semibold">Active links</h3>
       <ul className="space-y-2">{portal.data.links.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 text-sm">
         <span>{name(row.client_id)} · Expires {time.format(new Date(row.expires_at))}</span>

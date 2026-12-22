@@ -18,3 +18,10 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
 });
 // Capture Supabase's recovery callback before the router mounts.
 observePasswordRecovery(supabase.auth);
+
+// Keep transient guest verification separate from existing app/owner sessions.
+export function createPortalIdentityClient() {
+  return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'cleanma-portal-identity' },
+  });
+}

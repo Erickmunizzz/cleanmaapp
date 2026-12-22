@@ -1,3 +1,4 @@
+import { PortalVisitAcknowledgments } from "./PortalSignatureDomain";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -6,6 +7,12 @@ import { useAdminSession } from "./AdminSession";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { resolvePortalBranding } from "@/lib/client-portal-branding";
+import { StandaloneClientActions, useStandaloneClientActions } from "./StandaloneClientInteractions";
+import { PortalDeliveryVisits } from "./PortalDeliveryVisits";
+import { PortalMonthlyReport } from "./PortalMonthlyReport";
+import { ExternalPortalInvoiceHistory } from "./PortalInvoiceHistory";
+import { ClientPortalDocuments } from "./PortalDocumentCentre";
+import { ClientPortalVisitPhotos } from "./PortalVisitPhotos";
 const db = supabase as unknown as SupabaseClient;
 type Event = { id:string; created_at:string; entity:string; action:string; record_id:string; actor_id:string|null; changed_fields:string[] };
 type PortalLink = { id:string; client_id:string; token:string; expires_at:string; revoked_at:string|null };
@@ -46,6 +53,8 @@ export function ExternalClientPortal({ token }: { token: string }) {
       } | null;
     },
   });
+  const context = useStandaloneClientActions(token);
+  const brandedWorkspace = !context.isError && context.data === true;
   const brand = valid && !result.isError ? resolvePortalBranding(result.data?.branding) : null;
   return <main className="mx-auto max-w-3xl space-y-5 p-6">
     {brand ? <header className="relative overflow-hidden rounded-xl border bg-card p-5" style={{ borderTop: `4px solid ${brand.primary_color}` }}>
@@ -58,11 +67,22 @@ export function ExternalClientPortal({ token }: { token: string }) {
       : !result.data ? <p>This link has expired or been revoked. Contact your service provider.</p>
       : <>
         <h2 className="text-xl">{result.data.customer}</h2>
+        {brandedWorkspace ? <>
+          <StandaloneClientActions token={token} visits={result.data.jobs} />
+          <PortalDeliveryVisits key={token} token={token} jobs={result.data.jobs}
+            customer={result.data.customer} brandColour={brand?.primary_color} />
+          <ClientPortalVisitPhotos key={token+"-photos"} token={token} visits={result.data.jobs} />
+          {import.meta.env["VITE_CLEANMA_PORTAL_ACKNOWLEDGMENTS_ENABLED"] === "true" && <PortalVisitAcknowledgments key={token+"-signatures"} token={token} visits={result.data.jobs} />}
+          <PortalMonthlyReport key={token+"-report"} token={token} branding={result.data.branding} />
+          <ExternalPortalInvoiceHistory token={token} />
+          <ClientPortalDocuments key={token+"-documents"} token={token} />
+        </> : <>
         {!result.data.jobs.length && <p className="rounded-xl border p-8 text-center text-muted-foreground">No jobs scheduled yet.</p>}
         {result.data.jobs.map(job => <article key={job.id} className="rounded-xl border bg-card p-4">
           <h3 className="font-semibold">{job.title}</h3>
           <p className="text-sm text-muted-foreground">{new Date(job.scheduled_date).toLocaleString("en-GB")} · {job.status.replaceAll("_", " ")}</p>
         </article>)}
+        </>}
       </>}
   </main>;
 }

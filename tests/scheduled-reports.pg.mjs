@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {PGlite}=await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
+const db=new PGlite();
+const u=i=>'00000000-0000-0000-0000-'+String(i).padStart(12,'0');
+await db.exec(`
+  create role anon; create role authenticated; create role service_role;
+  create schema auth; create schema private;
+  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous boolean,banned_until timestamptz);
+  create table public.companies(id uuid primary key, owner_user_id uuid, name text, entitled boolean);
+  create table public.profiles(id uuid,company_id uuid,role text,is_active boolean);
+  create table public.clients(id uuid,company_id uuid,name text,email text,is_archived boolean, unique(company_id,id));
+  create table public.client_portal_links(id uuid,company_id uuid,client_id uuid,token uuid,revoked_at timestamptz,expires_at timestamptz);
+  create table private.cleanma_standalone_portal_links(link_id uuid);
+  create table private.cleanma_portal_signer_contacts(company_id uuid,customer_id uuid,email text);
+  create table private.cleanma_standalone_portal_visits(id uuid,company_id uuid,customer_id uuid,title text,scheduled_date timestamptz,status text);
+  create table private.cleanma_branches(id uuid, company_id uuid,name text,enabled boolean);
+  create table private.cleanma_branch_visits(company_id uuid,branch_id uuid,job_id uuid);
+  create table public.jobs(id uuid,company_id uuid,status text,scheduled_date timestamptz);
+  create table public.client_portal_branding(company_id uuid, primary_color text);
+  create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('app.actor',true),'')::uuid $$;
+  create function private.cleanma_standalone_verified_owner() returns uuid language sql as $$ select p.company_id from public.profiles p where p.id=auth.uid() and p.role='owner' and p.is_active $$;
+  create function private.cleanma_standalone_product_quantity(uuid,text) returns int language sql as $$select coalesce((select entitled::int from public.companies where id=$1),0)$$;
+  create function private.cleanma_branch_enabled(uuid,uuid) returns bool language sql as $$select exists(select 1 from private.cleanma_branches where company_id=$1 and id=$2 and enabled)$$;
+  create function public.cleanma_standalone_portal_monthly_report(access_token uuid,report_month date) returns jsonb language sql as $$select null::jsonb$$;
+  insert into auth.users values ('${u(1)}','owner@example.com','2026-08-01',false,null),('${u(2)}','other@example.com','2026-08-01',false,null),('${u(3)}','facilities@example.org','2026-08-01',false,null);
+  insert into public.companies values ('${u(10)}','${u(1)}','Example Services',true),('${u(20)}','${u(2)}','Other Delivery',true);
+  insert into public.profiles values ('${u(1)}','${u(10)}','owner',true),('${u(2)}','${u(20)}','owner',true);
+  insert into public.clients values ('${u(100)}','${u(10)}','Client 1','facilities@example.org',false),('${u(200)}','${u(20)}','Client 2','other@example.org',false);
+  insert into public.client_portal_links values ('${u(101)}','${u(10)}','${u(100)}','${u(999)}',null,'2027-01-01');
+  insert into private.cleanma_standalone_portal_links values ('${u(101)}');
+  insert into private.cleanma_portal_signer_contacts values ('${u(10)}','${u(100)}','facilities@example.org');
+  insert into public.client_portal_branding values ('${u(10)}','#1234ED');
+  insert into private.cleanma_standalone_portal_visits values
+    ('${u(11)}','${u(10)}','${u(100)}','In month BST edge','2026-09-30 23:00Z','completed'),
+    ('${u(12)}','${u(10)}','${u(100)}','Cannot include November','2026-11-01 00:00Z','completed'),
+    ('${u(13)}','${u(10)}','${u(100)}','Too early','2026-09-30 22:59Z','scheduled'),
+    ('${u(14)}','${u(20)}','${u(200)}','Other customer','2026-10-07 15:00Z','completed');
+  insert into private.cleanma_branches values ('${u(30)}','${u(10)}','North',true),('${u(31)}','${u(10)}','Disabled',false),('${u(32)}','${u(20)}','Other company',true);
+  insert into public.jobs values ('${u(41)}','${u(10)}','completed','2026-10-26 09:00Z'),('${u(42)}','${u(20)}','cancelled','2026-10-28 09:00Z'),
+     ('${u(43)}','${u(10)}','scheduled','2026-11-02 00:00Z'),('${u(44)}','${u(10)}','cancelled','2026-10-28 09:00Z');
+  insert into private.cleanma_branch_visits values ('${u(10)}','${u(30)}','${u(41)}'),('${u(20)}','${u(32)}','${u(42)}'),('${u(10)}','${u(30)}','${u(43)}'),('${u(10)}','${u(31)}','${u(44)}');
+`);
+const migration=await readFile(new URL('../supabase/migrations/20261222010500_cleanma_scheduled_reports.sql',import.meta.url),'utf8');
+await db.exec(migration.replaceAll('now()',"(timestamptz '2026-11-02T09:00:00Z')"));
+const sql=async(q,p=[]) => (await db.query(q,p)).rows;
+const settings=async(kind,customer,enable=null,consent=false,recipient=null) => (await sql('select public.cleanma_report_settings($1,$2,$3,$4,$5) as d',[kind,customer,enable,consent,recipient]))[0].d;
+await db.exec(`select set_config('app.actor','${u(1)}',false);`);
+await assert.rejects(settings('portal_monthly',u(200),true,true),/Choose an active customer/);
+await assert.rejects(settings('portal_monthly',u(100),true,false),/explicit consent/);
+assert.deepEqual(await settings('portal_monthly',u(100)),{enabled:false,saved:false,recipient:'facilities@example.org'});
+await assert.rejects(settings('portal_monthly',u(100),true,true,'outdated@example.org'),/explicit consent/);
+assert.equal((await settings('portal_monthly',u(100),true,true,'facilities@example.org')).enabled,true);
+assert.equal((await settings('branch_weekly',null,true,true,'owner@example.com')).recipient,'owner@example.com');
+assert.equal((await sql('select public.cleanma_claim_scheduled_reports()')).length,0);
+await db.exec("update private.cleanma_report_opt_ins set enabled_at='2026-10-01'");
+const claim=(await sql('select public.cleanma_claim_scheduled_reports() as id')).map(r=>r.id);
+assert.equal(claim.length,2);
+assert.equal((await sql('select public.cleanma_claim_scheduled_reports()')).length,0);
+const open=async id=>(await sql('select public.cleanma_open_scheduled_report($1) as d',[id]))[0].d;
+const reports=await Promise.all(claim.map(open));
+const monthly=reports.find(d=>d.kind==='portal_monthly'), weekly=reports.find(d=>d.kind==='branch_weekly');
+assert.equal(monthly.start,'2026-10-01');
+assert.deepEqual(monthly.rows.map(r=>r.title),['In month BST edge']);
+assert.equal(monthly.brand,'Example Services');
+assert.equal(monthly.accent,'#1234ED');
+assert.deepEqual(weekly.rows,[{name:'North',assigned:1,completed:1,cancelled:0,open:0,other:0}]);
+assert.equal(await open(claim[0]),null);
+await db.exec("delete from private.cleanma_report_deliveries");
+const [a,b]=(await sql('select public.cleanma_claim_scheduled_reports() as id')).map(r=>r.id);
+await db.exec("update private.cleanma_portal_signer_contacts set email='changed@example.org'; update public.companies set entitled=false where name='Example Services'");
+assert.equal(await open(a),null); assert.equal(await open(b),null);
+await db.exec('set role authenticated');
+await assert.rejects(sql('select public.cleanma_claim_scheduled_reports()'),/permission denied/);
+await db.exec('reset role');
+await db.close();
+console.log('Scheduled reports: London periods, no backfill, private scope, opt-in, dedup and revalidation passed.');

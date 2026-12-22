@@ -1,0 +1,8 @@
+# Advanced Multi-branch governance (draft)
+
+- An owner can keep a manager read-only, grant creation of new visits, grant editing of future visits, or grant submission of requests independently for each assigned branch.
+- Existing managers retain their schedule creation/editing permissions until an owner changes them. The new approval submission permission starts off. Branch-level authorization, entitlement checks and the existing booking rules still apply after a permissions change. The new SQL wrapper enforces the permissions even if the UI is bypassed.
+- For expenses the queue stores a GBP amount; for leave it stores the proposed inclusive dates; for significant changes it stores a description. An owner alone records a one-way approved/declined decision and a note. No payments, leave booking, notifications, rota edits or changes to Starter are triggered.
+- Managers see only their own requests; owners see the selected branch queue and the latest 100 activity records. Audit records relate only to activity from this feature onward. No account emails, private request text or staff PII are copied into the activity log.
+- Apply the additional Branches integration patch separately, or import BranchGovernance/useBranchGovernance, pass verified manager account as viewer (or the owner scope), mount for standalone owner and assigned manager, and gate form creation/editing with server permissions. Keep the ordinary legacy owner branch layout unchanged.
+- Validate in an isolated environment only until deployment is authorized. With an installed PGlite module, run PGLITE_MODULE=/absolute/path/to/pglite/dist/index.js node tests/branch-governance.pg.mjs. UI fixtures: npm test -- src/test/branch-governance.test.tsx.

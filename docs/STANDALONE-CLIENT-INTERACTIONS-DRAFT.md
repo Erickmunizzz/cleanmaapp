@@ -1,0 +1,10 @@
+# Client portal request inbox (draft)
+The existing public portal has four new standalone-only workflows: additional-service requests, issue reports (optional photo), star ratings/comments on completed visits, and reschedule/cancellation requests for future scheduled visits. The owner sees the messages in a separate inbox, can reveal an issue photo, and can mark a request reviewed. Reviewing is not a response or scheduling mutation. The cleaning company must reply outside this inbox; no email, auto-rescheduling, or payment is initiated. Legacy portal links remain read-only.
+
+A current customer-scoped standalone bearer link is required for both the UI and server writes. Do not share these links publicly. Permission, entitlement, link revocation and expiry are rechecked. The client receives no back-office inbox data. The SQL stores photos in a bounded private column and returns a fixed JPEG representation only after an eligible owner of the company asks to see it. The UI resizes/re-encodes client photos without stored original filenames; avoid faces and documents. A requester can send six submissions per customer per hour and 16 per customer per day. One rating per completed visit and one pending date-change/cancellation per visit prevent duplicates; network retries of an unchanged message share one request key.
+
+Before deploying, apply and verify the migration on an isolated staging Supabase project, then test with two synthetic companies, legacy and standalone links, the owner view, a real JPEG on phones, inactive plans, browser profile with no signed-in user, and revoked or expired links. Confirm private photo retention and deletion policy before inviting real customers. No production settings, credentials or migrations were changed by this code draft.
+
+To test in isolated PostgreSQL-compatible PGlite with no network access at runtime:
+`PGLITE_MODULE=/path/to/@electric-sql/pglite/dist/index.js node tests/standalone-trial.pg.mjs`
+UI flow tests: `npm test -- src/test/standalone-client-interactions.test.tsx`.
