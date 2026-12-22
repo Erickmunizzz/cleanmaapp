@@ -103,6 +103,7 @@ async function checkout(record,item){
    const landing=origin+'/?service_order=';
    session=await stripe('checkout/sessions',{
     mode:'payment',locale:'en',customer_email:record.email,client_reference_id:record.id,
+    'payment_method_types[0]':'card','automatic_tax[enabled]':'false',
     'line_items[0][price]':item.price,'line_items[0][quantity]':'1','adaptive_pricing[enabled]':'false',
     'metadata[cleanma_public_service_brief]':record.id,
     success_url:landing+'returned#add-ons',cancel_url:landing+'cancelled#add-ons',
