@@ -1,3 +1,4 @@
+import { OwnerPortalEmailAcknowledgment } from "./PortalEmailAcknowledgment";
 import { BranchFinancials } from "./BranchFinancials";
 import { BranchControlCentre } from "./BranchControlCentre";
 import { OwnerPortalSignatureDomain, usablePortalHostname, useOwnerPortalDomain } from "./PortalSignatureDomain";
@@ -444,6 +445,7 @@ function StandalonePortal({companyId}: {companyId: string}) {
     </dl>}
     <StandaloneClientInbox companyId={companyId} />
     {import.meta.env["VITE_CLEANMA_PORTAL_ACKNOWLEDGMENTS_ENABLED"] === "true" && <OwnerPortalSignatureDomain companyId={companyId} customers={portal.data?.customers ?? []} />}
+    {import.meta.env["VITE_CLEANMA_PORTAL_ACK_INVITES_ENABLED"] === "true" && <OwnerPortalEmailAcknowledgment companyId={companyId} visits={portal.data?.visits ?? []} customers={portal.data?.customers ?? []} />}
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <div id="portal-branding" className="min-w-0 space-y-4 scroll-mt-6">
         <ClientPortalBrandingSettings key={companyId} companyId={companyId} />

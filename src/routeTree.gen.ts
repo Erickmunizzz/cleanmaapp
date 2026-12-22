@@ -17,6 +17,7 @@ import { Route as ClientPaymentResultRouteImport } from './routes/client-payment
 import { Route as ClientPortalRouteImport } from './routes/client-portal'
 import { Route as FuncionarioRouteImport } from './routes/funcionario'
 import { Route as PlanosRouteImport } from './routes/planos'
+import { Route as PortalAcknowledgmentRouteImport } from './routes/portal-acknowledgment'
 import { Route as SuspendedRouteImport } from './routes/suspended'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminSectionRouteImport } from './routes/admin.$section'
@@ -69,6 +70,11 @@ const FuncionarioRoute = FuncionarioRouteImport.update({
 const PlanosRoute = PlanosRouteImport.update({
   id: '/planos',
   path: '/planos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PortalAcknowledgmentRoute = PortalAcknowledgmentRouteImport.update({
+  id: '/portal-acknowledgment',
+  path: '/portal-acknowledgment',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SuspendedRoute = SuspendedRouteImport.update({
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/client-portal': typeof ClientPortalRoute
   '/funcionario': typeof FuncionarioRoute
   '/planos': typeof PlanosRoute
+  '/portal-acknowledgment': typeof PortalAcknowledgmentRoute
   '/suspended': typeof SuspendedRoute
   '/admin/$section': typeof AdminSectionRoute
   '/admin/customers': typeof AdminCustomersRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/client-portal': typeof ClientPortalRoute
   '/funcionario': typeof FuncionarioRoute
   '/planos': typeof PlanosRoute
+  '/portal-acknowledgment': typeof PortalAcknowledgmentRoute
   '/suspended': typeof SuspendedRoute
   '/admin/$section': typeof AdminSectionRoute
   '/admin/customers': typeof AdminCustomersRoute
@@ -192,6 +200,7 @@ export interface FileRoutesById {
   '/client-portal': typeof ClientPortalRoute
   '/funcionario': typeof FuncionarioRoute
   '/planos': typeof PlanosRoute
+  '/portal-acknowledgment': typeof PortalAcknowledgmentRoute
   '/suspended': typeof SuspendedRoute
   '/admin/$section': typeof AdminSectionRoute
   '/admin/customers': typeof AdminCustomersRoute
@@ -217,6 +226,7 @@ export interface FileRouteTypes {
     | '/client-portal'
     | '/funcionario'
     | '/planos'
+    | '/portal-acknowledgment'
     | '/suspended'
     | '/admin/$section'
     | '/admin/customers'
@@ -239,6 +249,7 @@ export interface FileRouteTypes {
     | '/client-portal'
     | '/funcionario'
     | '/planos'
+    | '/portal-acknowledgment'
     | '/suspended'
     | '/admin/$section'
     | '/admin/customers'
@@ -262,6 +273,7 @@ export interface FileRouteTypes {
     | '/client-portal'
     | '/funcionario'
     | '/planos'
+    | '/portal-acknowledgment'
     | '/suspended'
     | '/admin/$section'
     | '/admin/customers'
@@ -286,6 +298,7 @@ export interface RootRouteChildren {
   ClientPortalRoute: typeof ClientPortalRoute
   FuncionarioRoute: typeof FuncionarioRoute
   PlanosRoute: typeof PlanosRoute
+  PortalAcknowledgmentRoute: typeof PortalAcknowledgmentRoute
   SuspendedRoute: typeof SuspendedRoute
   PaymentsDemoLinkIdRoute: typeof PaymentsDemoLinkIdRoute
 }
@@ -346,6 +359,13 @@ declare module '@tanstack/react-router' {
       path: '/planos'
       fullPath: '/planos'
       preLoaderRoute: typeof PlanosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/portal-acknowledgment': {
+      id: '/portal-acknowledgment'
+      path: '/portal-acknowledgment'
+      fullPath: '/portal-acknowledgment'
+      preLoaderRoute: typeof PortalAcknowledgmentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/suspended': {
@@ -490,6 +510,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClientPortalRoute: ClientPortalRoute,
   FuncionarioRoute: FuncionarioRoute,
   PlanosRoute: PlanosRoute,
+  PortalAcknowledgmentRoute: PortalAcknowledgmentRoute,
   SuspendedRoute: SuspendedRoute,
   PaymentsDemoLinkIdRoute: PaymentsDemoLinkIdRoute,
 }

@@ -5,3 +5,6 @@ verify_jwt = false # The function requires a separate server-only shared key.
 
 [functions.standalone-trial-mail]
 verify_jwt = false # This function requires the existing private server-only mail key.
+
+[functions.portal-ack-invite]
+verify_jwt = false # Validates the signed-in owner through Auth before reserving a scoped invitation.
