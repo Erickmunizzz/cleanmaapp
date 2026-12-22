@@ -44,7 +44,7 @@ const productDesign = {
     price: "£29",
     cadence: "per month",
     icon: IdCard,
-    features: ["Show before-and-after photos in your own branded portal", "Share recorded proof of service and monthly visit PDFs", "Collect feedback and requests in one client inbox", "Keep documents and visits behind revocable customer links"],
+    features: ["Show before-and-after photos in your own branded portal", "Share recorded proof of service and download monthly visit PDFs in seconds", "Collect feedback and requests in one client inbox", "Keep documents and visits behind revocable customer links"],
     overview: "Keep your clients informed without sending the same update twice.",
     steps: [
       { label: "Brand your portal", detail: "Add your logo and choose your colours.", href: "#portal-branding", icon: Palette },
