@@ -17,6 +17,8 @@ import {
   History,
   Settings,
   ListChecks,
+  Store,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -53,6 +55,10 @@ export const adminNav: AdminNavGroup[] = [
   {
     group: "Finance",
     items: [{ id: "invoices", label: "Invoicing", icon: FileText }, { id: "wages", label: "Wages & Hours", icon: Clock3 }, { id: "payments", label: "Payments", icon: CreditCard }],
+  },
+  {
+    group: "Products",
+    items: [{ id: "marketplace", label: "Marketplace", icon: Store }, { id: "usage-billing", label: "Usage & Billing", icon: Wallet }],
   },
   {
     group: "Quality",
